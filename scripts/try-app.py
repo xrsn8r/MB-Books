@@ -14,8 +14,7 @@ def pid(): return adb("shell", "pidof", APP).decode().strip()
 
 def died(what):
     print(f"::error::The app died: {what}")
-    print(adb("logcat", "-d", "-b", "crash").decode(errors="replace")[-12000:])
-    print("---- last lines"); print(adb("logcat", "-d", "-t", "150").decode(errors="replace")[-9000:])
+    print(adb("logcat", "-d", "-b", "crash").decode(errors="replace")[:12000])
     sys.exit(1)
 
 def nodes():
@@ -62,3 +61,8 @@ for row, inside in (("Speed for new audiobooks", "1.5×"), ("Pages", "Line spaci
 tap("Addons", "Book details come from"); back()
 tap("Library"); tap("Search", "Browse")
 print("Every page opened")
+
+# After a crash, the next start says what happened.
+adb("shell", "am", "crash", APP); time.sleep(3); start = ""
+adb("shell", "am", "start", "-n", f"{APP}/.MainActivity"); time.sleep(4)
+find("MB Books closed unexpectedly"); shot("crash"); print("The crash page works")

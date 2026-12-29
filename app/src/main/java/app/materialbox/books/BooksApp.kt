@@ -33,6 +33,7 @@ import okhttp3.OkHttpClient
 
 open class BooksApp : Application() {
     open val container by lazy { AppContainer(this) }
+    override fun onCreate() { super.onCreate(); Crash.watch(this) }
 }
 
 /** Everything that lives as long as the app does. */

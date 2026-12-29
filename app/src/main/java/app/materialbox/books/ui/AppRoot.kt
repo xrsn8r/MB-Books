@@ -140,7 +140,8 @@ fun AppRoot() {
     CompositionLocalProvider(LocalGo provides go, LocalSheetBackdrop provides backdrop, LocalDockRoom provides room) {
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             val height = constraints.maxHeight.toFloat()
-            NavHost(nav, HomeRoute, Modifier.fillMaxSize().hazeSource(haze).sheetBackdrop(), enterTransition = slides.enter, exitTransition = slides.exit, popEnterTransition = slides.popEnter, popExitTransition = slides.popExit, predictivePopEnterTransition = slides.swipeEnter, predictivePopExitTransition = slides.swipeExit) {
+            // Always there: added while a sheet opens, the page would for one frame be drawn into itself, which ends the app. It records only for an open sheet.
+            NavHost(nav, HomeRoute, Modifier.fillMaxSize().hazeSource(haze).sheetBackdrop(always = true), enterTransition = slides.enter, exitTransition = slides.exit, popEnterTransition = slides.popEnter, popExitTransition = slides.popExit, predictivePopEnterTransition = slides.swipeEnter, predictivePopExitTransition = slides.swipeExit) {
                 composable<HomeRoute> { SlidingPage(slides, page) { HomeScreen(dockRoom()) } }
                 composable<SearchRoute> { SlidingPage(slides, page) { SearchScreen(query, dockRoom()) } }
                 composable<LibraryRoute> { SlidingPage(slides, page) { LibraryScreen(dockRoom()) } }
@@ -159,7 +160,7 @@ fun AppRoot() {
             }
             AnimatedVisibility(said != null, Modifier.align(Alignment.BottomCenter).padding(bottom = room + 26.dp), enter = fadeIn(), exit = fadeOut()) { var last by remember { mutableStateOf("") }; said?.let { last = it }; Box(Modifier.padding(horizontal = 24.dp).frosted(null, CircleShape).padding(22.dp, 13.dp)) { Text(last, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 2) } }
             if (sheet.shown && heard != null) {
-                Box(Modifier.fillMaxSize().graphicsLayer { translationY = (1f - sheet.open.value) * size.height; shape = RoundedCornerShape((36 * (1f - sheet.open.value)).dp); clip = true }.sheetBackdrop(1f)) { ListeningPage(heard, sheet, height) }
+                Box(Modifier.fillMaxSize().graphicsLayer { translationY = (1f - sheet.open.value) * size.height; shape = RoundedCornerShape((36 * (1f - sheet.open.value)).dp); clip = true }.sheetBackdrop(1f, always = true)) { ListeningPage(heard, sheet, height) }
                 BackHandler { sheet.close() }
             }
         }

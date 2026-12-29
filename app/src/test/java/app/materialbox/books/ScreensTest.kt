@@ -1,5 +1,8 @@
 package app.materialbox.books
 
+import androidx.compose.ui.test.captureToImage
+import org.robolectric.Shadows.shadowOf
+import android.os.Looper
 import android.app.Application
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isRoot
@@ -65,5 +68,20 @@ class ScreensTest : Pages() {
         press("TorBox"); settle(20); away(); press("Speed for new audiobooks"); settle(20); away()
         run { container.prefs.update { it.copy(googleKey = "made-up", torBox = "made-up") } }; settle()
         press("Google Books key"); settle(20); away(); press("TorBox"); settle(20); compose.onNodeWithText("You're signed in", substring = true).assertExists()
+    }
+
+    /** Every frame on the way, drawn as phones do: a page that's behind its own sheet must not end up inside itself. */
+    @Test fun sheetsOpenAndCloseWithoutDrawingAPageIntoItself() {
+        fun frames(n: Int) = repeat(n) {
+            compose.mainClock.advanceTimeByFrame(); shadowOf(Looper.getMainLooper()).idle()
+            for (k in compose.onAllNodes(isRoot()).fetchSemanticsNodes().indices) compose.onAllNodes(isRoot())[k].captureToImage()
+        }
+        fun open(tap: () -> Unit) {
+            compose.mainClock.autoAdvance = false; tap(); frames(12); compose.onNode(isDialog()).assertExists()
+            compose.onNode(isDialog()).performTouchInput { down(androidx.compose.ui.geometry.Offset(width / 2f, 60f)); up() }; frames(30); compose.mainClock.autoAdvance = true
+        }
+        fill(); show(); tap("Settings"); frames(2)
+        for (row in listOf("Speed for new audiobooks", "Google Books key")) open { compose.onNodeWithText(row).performClick() }
+        player(); play(); frames(2); open { compose.onNodeWithText("1.25×").performClick() }
     }
 }

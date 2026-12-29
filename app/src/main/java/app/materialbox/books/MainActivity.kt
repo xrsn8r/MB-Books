@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Crash.shown(this)) return
         enableEdgeToEdge()
         if (savedInstanceState == null) open(intent)
         setContent {
@@ -36,7 +37,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); open(intent) }
-    override fun onResume() { super.onResume(); app.updates.appOpened() }
+    override fun onResume() { super.onResume(); if (!isFinishing) app.updates.appOpened() }
 
     private fun open(intent: Intent) {
         val uri = intent.data?.takeIf { intent.action == Intent.ACTION_VIEW } ?: return
