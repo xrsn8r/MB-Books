@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Installs the minified app on a running emulator, opens its pages and sheets, and stops with the log if it dies."""
-import os, re, subprocess, sys, time, xml.etree.ElementTree as E
+import os, re, subprocess, sys, time, zipfile, xml.etree.ElementTree as E
 
 APP = "app.materialbox.books"
 os.makedirs("shots", exist_ok=True)
@@ -73,14 +73,33 @@ row("Addons"); tap("Addons"); back()
 tap("Library"); tap("Search")
 print("Every page opened")
 
+# A book of its own, with a chapter in one enormous paragraph, so there's something to read.
+def book(path):
+    words = " ".join(f"word{i}" for i in range(30000)); short = "".join(f"<p>Paragraph {i}. The tide went out and the boats lay on the sand.</p>" for i in range(150))
+    page = lambda t, b: f"<html><body><h1>{t}</h1>{b}</body></html>"
+    item = lambda i: f'<item id="{i}" href="{i}.xhtml" media-type="application/xhtml+xml"/>'
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="b.opf"/></rootfiles></container>')
+        z.writestr("b.opf", f'<package xmlns:dc="x"><metadata><dc:title>Test Tide</dc:title><dc:creator>Nobody</dc:creator></metadata><manifest>{item("a")}{item("b")}</manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>')
+        z.writestr("a.xhtml", page("The sand", short)); z.writestr("b.xhtml", page("The word", f"<p>{words}</p>"))
+book("tide.epub"); there = f"/sdcard/Android/data/{APP}/files"
+adb("shell", "mkdir", "-p", there); adb("push", "tide.epub", there + "/tide.epub", check=True); adb("shell", "chmod", "666", there + "/tide.epub")
+adb("shell", "am", "start", "-n", f"{APP}/.MainActivity", "-a", "android.intent.action.VIEW", "-d", f"file://{there}/tide.epub"); find("Read", 25); shot("book"); tap("Read"); time.sleep(3)
+w, h = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size").decode())[-1])
+for i in range(25): adb("shell", "input", "tap", str(w - 40), str(h // 2)); time.sleep(0.3)
+if pid() != start: died("turning pages")
+shot("reading"); print("Read a book")
+
 # Thousands of taps and swipes in no order at all. The app may not stop or hang.
 for seed in ("11", "23"):
     out = adb("shell", "monkey", "-p", APP, "-s", seed, "--throttle", "45", "--pct-syskeys", "0", "--pct-appswitch", "3", "1500").decode(errors="replace")
     if "CRASH" in out or "NOT RESPONDING" in out: start = "-"; died("during random taps: " + out[-3000:])
 print("Survived random taps")
-adb("shell", "am", "start", "-n", f"{APP}/.MainActivity"); time.sleep(3)
+# They may have opened something of Android's as well.
+def clear(): adb("shell", "cmd", "statusbar", "collapse"); adb("shell", "am", "force-stop", "com.android.settings"); adb("shell", "input", "keyevent", "HOME"); time.sleep(1)
+clear(); adb("shell", "am", "force-stop", APP); adb("shell", "am", "start", "-n", f"{APP}/.MainActivity"); time.sleep(4)
 
 # After a crash, the next start says what happened.
-adb("shell", "am", "crash", APP); time.sleep(3); start = ""
+adb("shell", "am", "crash", APP); time.sleep(3); start = ""; clear()
 adb("shell", "am", "start", "-n", f"{APP}/.MainActivity"); time.sleep(4)
 find("MB Books closed unexpectedly"); shot("crash"); print("The crash page works")
