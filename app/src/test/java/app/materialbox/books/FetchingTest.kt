@@ -124,8 +124,9 @@ class FetchingTest {
         assertEquals("", of("Night Ferry", "Multilingual", addon = "Multilingual")); assertEquals("English", of("Night Ferry", addon = "English"))
         assertEquals("German", of("Night Ferry [German] (M4B)", addon = "English")); assertEquals("German", of("Nachtfähre - Hörbuch")); assertEquals("French", of("Night Ferry [FR]")); assertEquals("Spanish", of("Night Ferry (SPA 64kbps)"))
         assertEquals("Russian", of("Ночной паром")); assertEquals("Japanese", of("夜のフェリー")); assertEquals("Dutch", of("Night Ferry", about = "Read by Moss. Language: Dutch"))
+        assertEquals("Spanish", of("El barco de los días perdidos: Night Ferry, Vol. 4")); assertEquals("German", of("Der Hund und das Meer")); assertEquals("French", of("Les îles du nord et la mer"))
         // Words that only look like one.
-        for (t in listOf("The English Patient", "Night Ferry [HE-AAC]", "Night Ferry (It Ends)", "Night Ferry (No 2 in the series)", "Night Ferry [64 kbps]")) assertEquals(t, "", of(t))
+        for (t in listOf("The English Patient", "Night Ferry [HE-AAC]", "Night Ferry (It Ends)", "Night Ferry (No 2 in the series)", "Night Ferry [64 kbps]", "La La Island", "Die Another Day", "The Lord of De La Mar", "Night Ferry (books 1 - 8)")) assertEquals(t, "", of(t))
         fun c(audio: Boolean, vararg l: Language) = copy("1", audio).copy(languages = l.toSet())
         val rules = Languages(hidden = setOf(Language.GERMAN), audioOnly = setOf(Language.ENGLISH, Language.GERMAN))
         assertTrue(rules.shows(c(false, Language.ENGLISH)) && !rules.shows(c(false, Language.GERMAN)) && rules.shows(c(false)) && rules.shows(c(false, Language.GERMAN, Language.FRENCH)))

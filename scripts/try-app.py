@@ -82,9 +82,15 @@ def book(path):
         z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="b.opf"/></rootfiles></container>')
         z.writestr("b.opf", f'<package xmlns:dc="x"><metadata><dc:title>Test Tide</dc:title><dc:creator>Nobody</dc:creator></metadata><manifest>{item("a")}{item("b")}</manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>')
         z.writestr("a.xhtml", page("The sand", short)); z.writestr("b.xhtml", page("The word", f"<p>{words}</p>"))
-book("tide.epub"); there = f"/sdcard/Android/data/{APP}/files"
-adb("shell", "mkdir", "-p", there); adb("push", "tide.epub", there + "/tide.epub", check=True); adb("shell", "chmod", "666", there + "/tide.epub")
-adb("shell", "am", "start", "-n", f"{APP}/.MainActivity", "-a", "android.intent.action.VIEW", "-d", f"file://{there}/tide.epub"); find("Read", 25); shot("book"); tap("Read"); time.sleep(3)
+book("tide.epub"); adb("root"); time.sleep(3); adb("wait-for-device")
+adb("push", "tide.epub", "/sdcard/Download/tide.epub", check=True)
+adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary"); time.sleep(3)
+row_id = re.search(r"_id=(\d+)", adb("shell", "content", "query", "--uri", "content://media/external/file", "--projection", "_id:_display_name", "--where", "\"_display_name='tide.epub'\"").decode())
+if not row_id: sys.exit("::error::Android's media library doesn't list the test book")
+print(adb("shell", "am", "start", "-n", f"{APP}/.MainActivity", "-a", "android.intent.action.VIEW", "-t", "application/epub+zip", "-d", f"content://media/external/file/{row_id[1]}", "--grant-read-uri-permission").decode()); time.sleep(4); shot("adding")
+try: find("Read", 20)
+except SystemExit: print(adb("logcat", "-d", "-t", "400").decode(errors="replace")[-9000:]); shot("not-added"); raise
+shot("book"); tap("Read"); time.sleep(3)
 w, h = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size").decode())[-1])
 for i in range(25): adb("shell", "input", "tap", str(w - 40), str(h // 2)); time.sleep(0.3)
 if pid() != start: died("turning pages")

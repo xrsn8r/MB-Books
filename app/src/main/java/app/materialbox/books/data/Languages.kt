@@ -31,7 +31,7 @@ enum class Language(val title: String, private val marks: String, private val wo
             named(said).ifEmpty { named(about?.let { stated.find(it) }?.groupValues?.get(1)) }.ifEmpty { null }?.let { return it }
             brackets.findAll(title).flatMap { marked(it.groupValues[1]) }.toSet().ifEmpty { null }?.let { return it }
             val words = " ${plain(title)} "; byWord.entries.firstOrNull { " ${it.key} " in words }?.let { return it.value.toSet() }
-            letters(title)?.let { return setOf(it) }
+            (letters(title) ?: little(title))?.let { return setOf(it) }
             return named(addon)
         }
 
@@ -39,6 +39,17 @@ enum class Language(val title: String, private val marks: String, private val wo
         private fun marked(inside: String): List<Language> = inside.split(',', '/', ';', '|', '&', '+').flatMap { part ->
             val bits = part.trim().split(' ', '-', '_', '.')
             bits.mapNotNull { b -> byMark[plain(b)]?.takeIf { b.length > 3 || b == b.uppercase() && (b.length == 3 || bits.size == 1) } }
+        }
+
+        private val small = mapOf(
+            ENGLISH to "the of and a an in on to for with from is", SPANISH to "el la los las de del y en un una al con por", FRENCH to "le la les de des du et un une au aux dans sur", GERMAN to "der die das des dem den und von ein eine im mit zu",
+            ITALIAN to "il lo la gli di del della dei e un una nel per", PORTUGUESE to "o a os as de do da dos das e um uma no na", DUTCH to "de het een van en in op met",
+        ).mapValues { (_, w) -> w.split(' ').toSet() }
+
+        /** From the little words between the others: two different ones at least, and more than any other language has. */
+        private fun little(title: String): Language? {
+            val words = plain(title).split(' ').toSet(); val found = small.mapValues { (_, w) -> w.count { it in words } }.entries.sortedByDescending { it.value }
+            return found[0].key.takeIf { it != ENGLISH && found[0].value >= 2 && found[0].value > found[1].value }
         }
 
         private fun letters(title: String): Language? {
