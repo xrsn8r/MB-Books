@@ -52,17 +52,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.materialbox.books.BuildConfig
 import app.materialbox.books.addons.Addons
 import app.materialbox.books.data.ThemeMode
 import app.materialbox.books.data.TorBox
 import app.materialbox.common.UpdateState
 import app.materialbox.common.attempt
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable

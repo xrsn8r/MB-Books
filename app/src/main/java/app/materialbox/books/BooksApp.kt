@@ -50,7 +50,7 @@ open class BooksApp : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         // Up to 0.4.0, pictures without a cover were kept here.
         thread { File(cacheDir, "coil3_disk_cache").deleteRecursively() }
-        val http = container.http.newBuilder().addInterceptor(Covers()).build()
+        val http = container.coverHttp
         return ImageLoader.Builder(context).components { add(OkHttpNetworkFetcherFactory({ http })) }
             .diskCache { DiskCache.Builder().directory(File(cacheDir, "covers").toOkioPath()).maxSizeBytes(150L * 1024 * 1024).build() }.build()
     }
@@ -60,6 +60,7 @@ open class BooksApp : Application(), SingletonImageLoader.Factory {
 class AppContainer(app: Application, val details: Details? = null, torBoxBase: String = "https://api.torbox.app/v1/api", aiBase: String = "https://openrouter.ai/api/v1") {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).build()
+    val coverHttp by lazy { http.newBuilder().addInterceptor(Covers()).build() }
     private val dir: File = app.filesDir
     private val app: Context = app
     val prefs = Store(File(dir, "settings.json"), Prefs.serializer(), Prefs())

@@ -48,6 +48,8 @@ data class Book(
     val heardPart get() = audio?.takeIf { it.lengthMs > 0 }?.let { (heardToMs.toFloat() / it.lengthMs).coerceIn(0f, 1f) }
     /** How far you are, in whichever way you used last. */
     val part get() = (if (listenedLast) heardPart ?: readPart else readPart ?: heardPart) ?: 0f
+    /** Where listening goes on: from the start again, once it's finished. */
+    fun goOnMs() = heardToMs.takeIf { it < (audio?.lengthMs ?: 0) - 5_000 } ?: 0
     val here get() = text != null || audio != null
     val readChapter get() = text?.chapters?.let { c -> c.getOrNull(c.indexOfLast { it.from <= readTo }.coerceAtLeast(0)) }
     val heardChapter get() = audio?.let { it.chapters.getOrNull(it.chapterAt(heardToMs)) }

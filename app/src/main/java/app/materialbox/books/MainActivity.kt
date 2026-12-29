@@ -1,6 +1,8 @@
 package app.materialbox.books
 
 import android.content.Intent
+import app.materialbox.common.askedByVoice
+import app.materialbox.books.player.ListeningService
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -40,6 +42,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() { super.onResume(); if (!isFinishing) { app.updates.appOpened(); app.keySync.appOpened() } }
 
     private fun open(intent: Intent) {
+        if (askedByVoice(this, intent, ListeningService::class.java)) return
         val uri = intent.data?.takeIf { intent.action == Intent.ACTION_VIEW } ?: return
         // The pages have to be there to hear about it.
         lifecycleScope.launch { app.opened.subscriptionCount.first { it > 0 }; app.opened.emit(uri) }
