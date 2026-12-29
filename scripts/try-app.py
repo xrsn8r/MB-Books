@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Installs the minified app on a running emulator, opens its pages and sheets, and stops with the log if it dies."""
-import os, re, subprocess, sys, time, zipfile, xml.etree.ElementTree as E
+import os, re, subprocess, sys, time, wave, zipfile, xml.etree.ElementTree as E
 
 APP = "app.materialbox.books"
 os.makedirs("shots", exist_ok=True)
@@ -24,10 +24,11 @@ def nodes():
         except E.ParseError: time.sleep(1)
     return []
 
-def find(label, tries=8):
+def find(label, tries=8, front=False):
     for _ in range(tries):
         if start and pid() != start: died(f"looking for {label}")
-        for n in nodes():
+        # The page behind the player is listed first.
+        for n in reversed(nodes()) if front else nodes():
             if label in (n.get("text"), n.get("content-desc")):
                 l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
                 return (l + r) // 2, (t + b) // 2
@@ -37,8 +38,8 @@ def find(label, tries=8):
 def shot(name):
     with open(f"shots/{name}.png", "wb") as f: f.write(adb("exec-out", "screencap", "-p"))
 
-def tap(label, then=None, name=None):
-    x, y = find(label); adb("shell", "input", "tap", str(x), str(y)); time.sleep(2)
+def tap(label, then=None, name=None, front=False):
+    x, y = find(label, front=front); adb("shell", "input", "tap", str(x), str(y)); time.sleep(2)
     if pid() != start: died(f"after a tap on {label}")
     if then: find(then)
     shot(name or re.sub(r"\W+", "-", label.lower())); print("opened", label, flush=True)
@@ -83,11 +84,14 @@ def book(path):
         z.writestr("b.opf", f'<package xmlns:dc="x"><metadata><dc:title>Test Tide</dc:title><dc:creator>Nobody</dc:creator></metadata><manifest>{item("a")}{item("b")}</manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>')
         z.writestr("a.xhtml", page("The sand", short)); z.writestr("b.xhtml", page("The word", f"<p>{words}</p>"))
 book("tide.epub")
-adb("push", "tide.epub", "/sdcard/Download/tide.epub", check=True)
-adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary"); time.sleep(3)
-row_id = re.search(r"_id=(\d+)", adb("shell", "content", "query", "--uri", "content://media/external/file", "--projection", "_id:_display_name", "--where", "\"_display_name='tide.epub'\"").decode())
-if not row_id: sys.exit("::error::Android's media library doesn't list the test book")
-print(adb("shell", "am", "start", "-n", f"{APP}/.MainActivity", "-a", "android.intent.action.VIEW", "-t", "application/epub+zip", "-d", f"content://media/external/file/{row_id[1]}", "--grant-read-uri-permission").decode()); time.sleep(4); shot("adding")
+def give(name, kind):
+    """Opens a file with the app, as the phone's own Files app does."""
+    adb("push", name, f"/sdcard/Download/{name}", check=True)
+    adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary"); time.sleep(3)
+    row_id = re.search(r"_id=(\d+)", adb("shell", "content", "query", "--uri", "content://media/external/file", "--projection", "_id:_display_name", "--where", f"\"_display_name='{name}'\"").decode())
+    if not row_id: sys.exit(f"::error::Android's media library doesn't list {name}")
+    print(adb("shell", "am", "start", "-n", f"{APP}/.MainActivity", "-a", "android.intent.action.VIEW", "-t", kind, "-d", f"content://media/external/file/{row_id[1]}", "--grant-read-uri-permission").decode()); time.sleep(4)
+give("tide.epub", "application/epub+zip"); shot("adding")
 try: find("Read", 20)
 except SystemExit: print("\n".join(l for l in adb("logcat", "-d").decode(errors="replace").splitlines() if re.search(r"UriGrants|Permission|MediaProvider|materialbox|FATAL", l))[-9000:]); shot("not-added"); raise
 shot("book"); tap("Read"); time.sleep(3)
@@ -95,6 +99,21 @@ w, h = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size").decode())[
 for i in range(25): adb("shell", "input", "tap", str(w - 40), str(h // 2)); time.sleep(0.3)
 if pid() != start: died("turning pages")
 shot("reading"); print("Read a book")
+
+# Ten quiet minutes to listen to, then every button of the player: first while it's loaded, then after starting the app again.
+with wave.open("dune.wav", "wb") as f: f.setnchannels(1); f.setsampwidth(2); f.setframerate(8000); f.writeframes(bytes(8000 * 2 * 600))
+back(); back(); give("dune.wav", "audio/x-wav"); find("Listen", 20); tap("Listen"); time.sleep(4)
+if any("allow" in (n.get("resource-id") or "") for n in nodes()): adb("shell", "input", "keyevent", "BACK"); time.sleep(2)
+def buttons(when):
+    for name, inside in (("1×", "1.75×"), ("Sleep timer", "In 30 minutes"), ("Chapters", None), ("More for this audiobook", "Start over")): tap(name, inside, f"player-{when}-" + re.sub(r"\W+", "-", name.lower()), front=True); back(); find("Forward 30 seconds")
+buttons("playing"); tap("Pause"); adb("shell", "input", "keyevent", "HOME"); time.sleep(1); adb("shell", "am", "force-stop", APP); start = ""
+adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity"); time.sleep(5); start = pid()
+shot("started-again"); tap("dune"); find("Forward 30 seconds"); buttons("not-playing")
+def left(): return next(n.get("text") for n in nodes() if (n.get("text") or "").endswith("left in book"))
+before = left()
+for _ in range(4): tap("Forward 30 seconds")
+if left() == before: sys.exit(f"::error::Skipping before playing does nothing: {before}")
+tap("More for this audiobook", "About this book"); tap("About this book", "Copies"); print("Every button of the player works")
 
 # Thousands of taps and swipes in no order at all. The app may not stop or hang.
 for seed in ("11", "23"):

@@ -70,6 +70,15 @@ class ListeningTest {
         listening.seekTo(149_000); listening.toggle(); until("finished") { book().shelf == ShelfKind.FINISHED }
     }
 
+    @Test fun worksBeforeItPlays() {
+        val from = book().heardToMs; listening.ready(book()); until("is there") { listening.now.value.book == id && listening.positionMs == from }
+        assertEquals(1.5f, listening.now.value.speed); assertTrue(!listening.now.value.playing); assertEquals(from, book().heardToMs)
+        listening.seekTo(35_000); until("moved and remembered") { listening.positionMs == 35_000L && book().heardToMs == 35_000L }; assertTrue(!listening.now.value.playing)
+        // Pressing play keeps the sleep timer, and goes on from there.
+        listening.sleep(Sleep.At(System.currentTimeMillis() + 600_000)); listening.ready(book()); listening.toggle(); until("plays") { listening.now.value.playing }
+        assertTrue(listening.positionMs >= 35_000); assertTrue(listening.sleep.value != null)
+    }
+
     @Test fun stopsWhenItsFilesGo() {
         listening.play(book()); until("plays") { listening.now.value.playing }
         container.scope.launch { container.library.removeFiles(id, true) }; until("stopped") { listening.now.value.book == null && !listening.now.value.playing }

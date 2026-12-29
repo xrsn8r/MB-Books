@@ -1,5 +1,13 @@
 package app.materialbox.books
 
+import okio.Path.Companion.toOkioPath
+import kotlin.concurrent.thread
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.disk.DiskCache
+import coil3.SingletonImageLoader
+import coil3.PlatformContext
+import coil3.ImageLoader
+import app.materialbox.books.details.Covers
 import app.materialbox.books.sync.KeySync
 import app.materialbox.books.ai.Sorter
 import android.app.Application
@@ -35,9 +43,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
-open class BooksApp : Application() {
+open class BooksApp : Application(), SingletonImageLoader.Factory {
     open val container by lazy { AppContainer(this) }
     override fun onCreate() { super.onCreate(); Crash.watch(this) }
+
+    override fun newImageLoader(context: PlatformContext): ImageLoader {
+        // Up to 0.4.0, pictures without a cover were kept here.
+        thread { File(cacheDir, "coil3_disk_cache").deleteRecursively() }
+        val http = container.http.newBuilder().addInterceptor(Covers()).build()
+        return ImageLoader.Builder(context).components { add(OkHttpNetworkFetcherFactory({ http })) }
+            .diskCache { DiskCache.Builder().directory(File(cacheDir, "covers").toOkioPath()).maxSizeBytes(150L * 1024 * 1024).build() }.build()
+    }
 }
 
 /** Everything that lives as long as the app does. */

@@ -1,5 +1,7 @@
 package app.materialbox.books
 
+import app.materialbox.books.data.ShelfKind
+import androidx.compose.ui.test.click
 import app.materialbox.books.ai.AiModel
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertTrue
@@ -85,6 +87,17 @@ class ScreensTest : Pages() {
         show(); container.scope.launch { container.opened.emit(uri) }; val before = container.library.books.value!!.size
         until("added") { container.library.books.value!!.size > before || container.library.books.value!!.any { it.text?.from == "Your files" } }
         until("shown") { compose.onAllNodesWithText("Read").fetchSemanticsNodes().isNotEmpty() || compose.onAllNodesWithText("Keep reading").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun everyButtonOfThePlayer() {
+        fun away() { compose.onNode(isDialog()).performTouchInput { down(androidx.compose.ui.geometry.Offset(width / 2f, 60f)); up() }; settle(30); assertEquals(0, compose.onAllNodes(isDialog()).fetchSemanticsNodes().size) }
+        fun open(button: String, inside: String) { compose.onNodeWithContentDescription(button).performTouchInput { click() }; settle(30); compose.onNodeWithText(inside).assertExists() }
+        fill(); show(); tap("More about Night Ferry"); settle(30); play(); player()
+        compose.onNodeWithText("1.25×").performTouchInput { click() }; settle(30); compose.onNodeWithText("1.75×").assertExists(); away()
+        open("Sleep timer", "At the end of this chapter"); away(); compose.onNodeWithContentDescription("Chapters").performTouchInput { click() }; settle(30); assertEquals(1, compose.onAllNodes(isDialog()).fetchSemanticsNodes().size); away()
+        // Also when you came from the book's page.
+        open("More for this audiobook", "Start over"); shot("listen-more", true); press("About this book"); settle(30); compose.onNodeWithText("left in book", substring = true).assertDoesNotExist(); compose.onNodeWithText("Copies").assertExists()
+        player(); open("More for this audiobook", "Start over"); press("Mark as finished"); until("finished") { book().shelf == ShelfKind.FINISHED }
     }
 
     @Test fun keySyncPage() {

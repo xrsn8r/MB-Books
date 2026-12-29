@@ -1,5 +1,6 @@
 package app.materialbox.books.ui
 
+import app.materialbox.books.data.ShelfKind
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.animation.core.Animatable
@@ -113,14 +114,15 @@ fun rememberPlace(now: Heard, live: Boolean = true): Long {
 fun ListeningPage(book: Book, sheet: PlayerSheet, height: Float) {
     val app = LocalAppContainer.current; val go = LocalGo.current; val listening = app.listening
     val now by listening.now.collectAsLive(); val sleep by listening.sleep.collectAsLive(); val audio = book.audio ?: return
-    val at = rememberPlace(now, sheet.shown); val c = audio.chapterAt(at); val chapter = audio.chapters.getOrNull(c); val from = chapter?.startMs ?: 0; val to = chapter?.endMs ?: audio.lengthMs; val length = (to - from).coerceAtLeast(1)
+    val live = now.book == book.id; LaunchedEffect(live) { if (!live) listening.ready(book) }
+    val place = rememberPlace(now, sheet.shown); val at = if (live) place else book.heardToMs; val c = audio.chapterAt(at); val chapter = audio.chapters.getOrNull(c); val from = chapter?.startMs ?: 0; val to = chapter?.endMs ?: audio.lengthMs; val length = (to - from).coerceAtLeast(1)
     var held by remember { mutableStateOf<Float?>(null) }; var asked by remember { mutableStateOf<String?>(null) }
     val shownAt = held?.let { from + (it * length).toLong() } ?: at.coerceIn(from, to)
     val accent = rememberLook(book.cover)?.accent(LocalDarkTheme.current) ?: MaterialTheme.colorScheme.primary
     Backdrop(book.cover, Modifier.dragsSheet(sheet, height), until = 0.75f)
     BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), contentAlignment = Alignment.TopCenter) {
         val head: @Composable () -> Unit = {
-            Row(Modifier.padding(14.dp, 6.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { RoundButton(Icons.Rounded.KeyboardArrowDown, "Close", fill = Color.Transparent, size = 52.dp) { sheet.close() }; RoundButton(Icons.Rounded.MoreHoriz, "About this book", fill = Color.Transparent, size = 52.dp) { sheet.close(); go.book(book.info) } }
+            Row(Modifier.padding(14.dp, 6.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { RoundButton(Icons.Rounded.KeyboardArrowDown, "Close", fill = Color.Transparent, size = 52.dp) { sheet.close() }; RoundButton(Icons.Rounded.MoreHoriz, "More for this audiobook", fill = Color.Transparent, size = 52.dp) { asked = "more" } }
         }
         val words: @Composable () -> Unit = {
             Column(Modifier.padding(horizontal = 28.dp)) {
@@ -167,6 +169,13 @@ fun ListeningPage(book: Book, sheet: PlayerSheet, height: Float) {
         }
     }
     when (asked) {
+        "more" -> GlassSheet({ asked = null }) { close ->
+            SheetTitle(book.info.title); val row = Modifier.padding(horizontal = 6.dp)
+            Line("About this book", null, row, { close(); sheet.close(); go.book(book.info) })
+            Line("Start over", "From the first chapter", row, { listening.seekTo(0); close() })
+            Line("Mark as finished", "Stops it and takes it out of the bar", row, { close(); sheet.close(); app.scope.launch { app.library.change(book.id) { it.copy(shelf = ShelfKind.FINISHED) }; listening.stop() } })
+            Spacer(Modifier.height(16.dp))
+        }
         "speed" -> SpeedSheet(now.speed, { asked = null }) { s -> listening.speed(s); app.scope.launch { app.library.change(book.id) { it.copy(speed = s) } } }
         "sleep" -> SleepSheet(sleep, chapter?.endMs, { asked = null }) { listening.sleep(it) }
         "chapters" -> ChaptersSheet(audio.chapters.map { it.title to spoken(it.endMs - it.startMs) }, c, { asked = null }) { listening.seekTo(audio.chapters[it].startMs) }

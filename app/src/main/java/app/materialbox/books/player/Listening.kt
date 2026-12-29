@@ -70,21 +70,27 @@ class Listening(private val context: Context, private val library: Library, priv
         val audio = book.audio ?: return
         with { c ->
             if (bookOf(c.currentMediaItem?.mediaId) == book.id && c.mediaItemCount == audio.parts.size) { if (atMs != null) seekTo(atMs) }
-            else {
-                know(book); sleep(null)
-                // From the start again, once it's finished.
-                val from = atMs ?: book.heardToMs.takeIf { it < audio.lengthMs - 5_000 } ?: 0
-                val (part, at) = audio.find(from)
-                c.setMediaItems(audio.parts.indices.map { MediaItem.Builder().setMediaId(partId(book.id, it)).build() }, part, at)
-                c.setPlaybackSpeed(speedOf(book))
-            }
+            else load(c, book, audio, atMs)
             c.prepare(); c.play()
         }
     }
 
+    /** Has [book] at hand without playing it, so that everything on the player's page works before you press play. */
+    fun ready(book: Book) { val audio = book.audio ?: return; with { c -> if (c.currentMediaItem == null) load(c, book, audio, null) } }
+
+    private fun load(c: MediaController, book: Book, audio: AudioCopy, atMs: Long?) {
+        know(book); sleep(null)
+        // From the start again, once it's finished.
+        val from = atMs ?: book.heardToMs.takeIf { it < audio.lengthMs - 5_000 } ?: 0
+        val (part, at) = audio.find(from)
+        c.setMediaItems(audio.parts.indices.map { MediaItem.Builder().setMediaId(partId(book.id, it)).build() }, part, at)
+        c.setPlaybackSpeed(speedOf(book))
+    }
+
     fun toggle() = with { c -> if (c.isPlaying || c.playWhenReady && c.playbackState == Player.STATE_BUFFERING) c.pause() else { if (c.playbackState == Player.STATE_IDLE) c.prepare(); if (c.playbackState == Player.STATE_ENDED) c.seekToDefaultPosition(0); c.play() } }
     fun pause() = with { it.pause() }
-    fun seekTo(ms: Long) = with { c -> val at = ms.coerceAtLeast(0); val part = starts.indexOfLast { it <= at }.coerceAtLeast(0); c.seekTo(part, at - (starts.getOrNull(part) ?: 0)) }
+    /** The service only writes down places of a prepared player. */
+    fun seekTo(ms: Long) = with { c -> if (c.playbackState == Player.STATE_IDLE && c.currentMediaItem != null && c.playerError == null) c.prepare(); val at = ms.coerceAtLeast(0); val part = starts.indexOfLast { it <= at }.coerceAtLeast(0); c.seekTo(part, at - (starts.getOrNull(part) ?: 0)) }
     /** Also from one file into another. */
     fun skip(ms: Long) = seekTo(positionMs + ms)
     fun speed(to: Float) = with { it.setPlaybackSpeed(to) }
