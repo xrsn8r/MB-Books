@@ -103,7 +103,9 @@ class ListeningService : MediaLibraryService() {
         override fun seekBack() = skip(-SKIP_MS)
 
         private fun skip(ms: Long) {
-            val to = currentPosition + ms; val at = currentMediaItemIndex; val length = duration
+            val to = currentPosition + ms; val at = currentMediaItemIndex
+            // A file that is still being opened has no length of its own yet.
+            val length = duration.takeIf { it != C.TIME_UNSET } ?: currentMediaItem?.mediaMetadata?.durationMs ?: C.TIME_UNSET
             when {
                 to < 0 && at > 0 -> seekTo(at - 1, ((getMediaItemAt(at - 1).mediaMetadata.durationMs ?: 0) + to).coerceAtLeast(0))
                 length != C.TIME_UNSET && to >= length && at < mediaItemCount - 1 -> seekTo(at + 1, to - length)

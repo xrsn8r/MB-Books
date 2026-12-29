@@ -189,7 +189,7 @@ class Fetching(
         val ready = File(work, "ready").apply { deleteRecursively(); mkdirs() }; file.copyTo(File(ready, "book.epub"))
         val size = file.length()
         put(ready, library.folder(id, false)); if (cover != null) library.coverFile(id).writeWhole(cover)
-        library.change(id) { it.copy(text = TextCopy("book.epub", from, size, book.chapters), ownCover = if (cover != null) library.coverFile(id).toURI().toString() else it.ownCover, readTo = if (it.text == null || it.text.length == book.length) it.readTo.coerceAtMost(book.length) else (it.readPart!! * book.length).toInt()) }
+        library.change(id) { b -> b.inEdition(book.length).let { it.copy(text = TextCopy("book.epub", from, size, book.chapters), ownCover = if (cover != null) library.coverFile(id).toURI().toString() else it.ownCover) } }
     }
 
     private suspend fun audio(id: String, given: List<Pair<File, String?>>, from: String, work: File) = withContext(Dispatchers.IO) {
@@ -210,7 +210,7 @@ class Fetching(
         val chapters = marks.mapIndexed { i, m -> AudioChapter(if (same || m.title.isBlank()) "Part ${i + 1}" else m.title, if (i == 0) 0 else m.startMs, marks.getOrNull(i + 1)?.startMs ?: at) }.filter { it.endMs > it.startMs }
         val bytes = ready.listFiles()!!.sumOf { it.length() }
         put(ready, library.folder(id, true))
-        library.change(id) { it.copy(audio = AudioCopy(parts, from, bytes, chapters), heardToMs = it.heardToMs.coerceAtMost(at)) }
+        library.change(id) { it.inRecording(at).copy(audio = AudioCopy(parts, from, bytes, chapters)) }
     }
 
     /** The old files stay until the new ones are there. */

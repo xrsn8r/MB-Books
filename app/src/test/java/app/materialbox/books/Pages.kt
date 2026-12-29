@@ -129,7 +129,7 @@ abstract class Pages {
     /** Scrolls until a row of a page is clear of the bar at the bottom. */
     protected fun see(text: String) {
         val list = compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction()).onFirst(); list.performScrollToIndex(0); settle()
-        repeat(12) { if (compose.onAllNodesWithText(text).fetchSemanticsNodes().firstOrNull()?.let { it.boundsInRoot.bottom < list.fetchSemanticsNode().size.height * 0.75f } == true) return; list.performTouchInput { swipeUp(height * 0.6f, height * 0.4f) }; settle() }
+        repeat(12) { if (compose.onAllNodesWithText(text).fetchSemanticsNodes().firstOrNull()?.let { it.boundsInRoot.height > 0 && it.boundsInRoot.bottom < list.fetchSemanticsNode().size.height * 0.75f } == true) return; list.performTouchInput { swipeUp(height * 0.6f, height * 0.4f) }; settle() }
     }
     protected fun player() { compose.onAllNodesWithText("Night Ferry").onLast().performClick(); settle(30) }
     protected fun play() { container.listening.pretend(Heard(ferry, playing = true, speed = 1.25f), 5_404_000); settle() }

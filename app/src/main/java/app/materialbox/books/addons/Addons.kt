@@ -1,5 +1,8 @@
 package app.materialbox.books.addons
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import app.materialbox.books.data.AppJson
 import app.materialbox.books.data.Language
 import app.materialbox.books.data.Store
@@ -72,6 +75,10 @@ class Addons(private val dir: File, private val http: OkHttpClient) {
     private val memories = ConcurrentHashMap<String, FileMemory>()
 
     suspend fun load() = store.get()
+    val damaged get() = store.damaged
+    private val touched = MutableStateFlow(0)
+    /** Goes up when one of an addon's settings changes. */
+    val changes: StateFlow<Int> = touched
 
     /** What's in the repository at [link], and remembers it. Only addons for books and audiobooks are listed. */
     suspend fun browse(link: String): Pair<Repository, List<Listed>> {
@@ -120,7 +127,24 @@ class Addons(private val dir: File, private val http: OkHttpClient) {
         AddonSetting(o.text("id") ?: return@mapNotNull null, o.text("label") ?: o.text("id")!!, kind, o.text("defaultValue").orEmpty(), o.text("placeholder"), options, o.text("subtitle") ?: o.text("description"))
     }
     fun setting(id: String, setting: AddonSetting): String = memory(id).get("s:${setting.id}")?.let { runCatching { AppJson.parseToJsonElement(it) as JsonPrimitive }.getOrNull()?.contentOrNull } ?: setting.default
-    suspend fun set(id: String, setting: AddonSetting, value: String) = withContext(Dispatchers.IO) { memory(id).set("s:${setting.id}", JsonPrimitive(value).toString()) }
+    suspend fun set(id: String, setting: AddonSetting, value: String) = withContext(Dispatchers.IO) { memory(id).set("s:${setting.id}", JsonPrimitive(value).toString()) }.also { touched.update { it + 1 } }
+    /** What you filled in, for another device. */
+    suspend fun filledIn(id: String): Map<String, String> = withContext(Dispatchers.IO) { memory(id).all().filterKeys { it.startsWith("s:") } }
+    /** Takes over addons from another device. Their scripts are fetched when they're first needed. */
+    suspend fun merge(new: List<Pair<Installed, Map<String, String>?>>, gone: Set<String>) {
+        for (id in gone) remove(id)
+        store.update { b ->
+            for ((a, _) in new) if (b.books.any { it.addon.id == a.addon.id && it.addon != a.addon }) stale += a.addon.id
+            val by = new.associate { it.first.addon.id to it.first }
+            b.copy(books = b.books.map { by[it.addon.id] ?: it } + by.values.filter { n -> b.books.none { it.addon.id == n.addon.id } })
+        }
+        withContext(Dispatchers.IO) {
+            stale.toList().forEach { file(it).delete(); stale -= it }
+            for ((a, settings) in new) if (settings != null) memory(a.addon.id).let { m -> (m.all().keys.filter { it.startsWith("s:") } - settings.keys).forEach { m.set(it, null) }; settings.forEach { (k, v) -> if (k.startsWith("s:")) m.set(k, v) } }
+        }
+    }
+    private val stale = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    suspend fun mergeRepos(new: List<Repository>, gone: Set<String>) { store.update { b -> b.copy(repos = b.repos.filter { it.url !in gone && new.none { n -> n.url == it.url } } + new) } }
 
     /** Asks every addon that's on, at once. Each answer arrives when it's there: the addon, and what it found or why not. */
     fun search(query: String, audio: Boolean? = null): Flow<Pair<Installed, Result<List<Copy>>>> = channelFlow {
@@ -155,8 +179,15 @@ class Addons(private val dir: File, private val http: OkHttpClient) {
     suspend fun about(copy: Copy): JsonObject? = attempt { ask(copy.addon, "getBookDetails", JsonPrimitive(copy.id)) as? JsonObject }.getOrNull()
 
     private suspend fun ask(id: String, function: String, vararg args: JsonElement): JsonElement? {
-        val script = withContext(Dispatchers.IO) { file(id).takeIf { it.exists() }?.readText() } ?: throw AddonException("This addon has to be installed again")
+        val script = withContext(Dispatchers.IO) { file(id).takeIf { it.exists() }?.readText() } ?: fetched(id)
         return runtime(id).call(script, memory(id), function, *args)
+    }
+
+    /** One that came from another device. */
+    private suspend fun fetched(id: String): String {
+        val mine = store.get().books.firstOrNull { it.addon.id == id } ?: throw AddonException("This addon has to be installed again")
+        install(mine.repo, mine.addon)
+        return withContext(Dispatchers.IO) { file(id).readText() }
     }
 
     private fun copies(addon: Listed, answer: JsonElement?): List<Copy> = (answer as? JsonArray).orEmpty().take(200).mapNotNull { e ->
@@ -217,6 +248,7 @@ class Addons(private val dir: File, private val http: OkHttpClient) {
             try { file.writeWhole(AppJson.encodeToString(MAP, all).toByteArray()) } catch (_: IOException) {}
         }
         @Synchronized fun values() = all.values.toList()
+        @Synchronized fun all() = all.toMap()
     }
 }
 

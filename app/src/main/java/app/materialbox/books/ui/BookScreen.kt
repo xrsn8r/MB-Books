@@ -137,7 +137,7 @@ fun BookScreen(given: BookInfo, onBack: () -> Unit) {
     if (more) GlassSheet({ more = false }) { close ->
         SheetTitle(info.title)
         ShelfKind.entries.forEach { k -> Choice(when (k) { ShelfKind.READING -> "Reading"; ShelfKind.WANT -> "Want to read"; ShelfKind.FINISHED -> "Finished" }, null, book?.shelf == k) { app.scope.launch { val id = app.library.add(info, k).id; app.library.change(id) { it.copy(shelf = k) } }; close() } }
-        if (book != null) Line("Remove from library", if (book.here) "Also deletes its files from this phone" else null, Modifier.padding(horizontal = 6.dp), { app.scope.launch { if (now.book == book.id) app.listening.stop(); listOf(true, false).forEach { app.fetching.forget(app.fetching.key(book.id, it)) }; app.library.remove(book.id) }; close() }) { Icon(Icons.Rounded.Delete, null, tint = quiet) }
+        if (book != null) Line("Remove from library", if (app.sync.account.collectAsLive().value != null) "On all your devices, with its files" else if (book.here) "Also deletes its files from this phone" else null, Modifier.padding(horizontal = 6.dp), { app.scope.launch { if (now.book == book.id) app.listening.stop(); listOf(true, false).forEach { app.fetching.forget(app.fetching.key(book.id, it)) }; app.library.remove(book.id) }; close() }) { Icon(Icons.Rounded.Delete, null, tint = quiet) }
         Spacer(Modifier.height(16.dp))
     }
 }

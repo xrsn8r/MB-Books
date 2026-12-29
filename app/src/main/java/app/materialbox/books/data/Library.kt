@@ -1,5 +1,12 @@
 package app.materialbox.books.data
 
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonTransformingSerializer
+import kotlinx.serialization.json.jsonArray
 import app.materialbox.books.details.BookInfo
 import app.materialbox.books.text.Chapter
 import java.io.File
@@ -36,16 +43,36 @@ data class AudioCopy(val parts: List<AudioPart>, val from: String, val bytes: Lo
 @Serializable
 data class Highlight(val from: Int, val to: Int, val text: String, val at: Long)
 
+/** A page to come back to. [made] is its name on every device. */
+@Serializable
+data class Bookmark(val place: Int, val made: Long = System.currentTimeMillis())
+/** Up to 0.5.0, only the place was kept. */
+private object Bookmarks : JsonTransformingSerializer<List<Bookmark>>(ListSerializer(Bookmark.serializer())) {
+    override fun transformDeserialize(element: JsonElement) = JsonArray(element.jsonArray.map { if (it is JsonPrimitive) JsonObject(mapOf("place" to it, "made" to it)) else it })
+}
+
 @Serializable
 data class Book(
     val id: String, val info: BookInfo, val shelf: ShelfKind = ShelfKind.WANT, val added: Long = 0,
     val text: TextCopy? = null, val audio: AudioCopy? = null, /** Taken from the file, when nobody else has one. */ val ownCover: String? = null,
     /** How far you've read, in letters. */ val readTo: Int = 0, /** How far you've listened, in the whole book. */ val heardToMs: Long = 0,
     val opened: Long = 0, /** Whether you listened last, instead of reading. */ val listenedLast: Boolean = false,
-    val highlights: List<Highlight> = emptyList(), val bookmarks: List<Int> = emptyList(), val speed: Float? = null,
+    val highlights: List<Highlight> = emptyList(), @Serializable(with = Bookmarks::class) val bookmarks: List<Bookmark> = emptyList(), val speed: Float? = null,
+    /** How long the text and the audiobook are that the places above count in, for when they aren't on this phone. */ val readOf: Int = 0, val heardOf: Long = 0,
 ) {
-    val readPart get() = text?.takeIf { it.length > 0 }?.let { (readTo.toFloat() / it.length).coerceIn(0f, 1f) }
-    val heardPart get() = audio?.takeIf { it.lengthMs > 0 }?.let { (heardToMs.toFloat() / it.lengthMs).coerceIn(0f, 1f) }
+    val readPart get() = textLength.takeIf { it > 0 }?.let { (readTo.toFloat() / it).coerceIn(0f, 1f) }
+    val heardPart get() = audioLength.takeIf { it > 0 }?.let { (heardToMs.toFloat() / it).coerceIn(0f, 1f) }
+    val textLength get() = text?.length ?: readOf
+    val audioLength get() = audio?.lengthMs ?: heardOf
+
+    /** The same places in another edition, which has [length] letters. */
+    fun inEdition(length: Int): Book {
+        val of = textLength; if (length <= 0 || of == length) return copy(readOf = length.coerceAtLeast(0))
+        return copy(readTo = scaled(readTo, of, length), highlights = highlights.map { it.copy(from = scaled(it.from, of, length), to = scaled(it.to, of, length)) }, bookmarks = bookmarks.map { it.copy(place = scaled(it.place, of, length)) }, readOf = length)
+    }
+    /** The same place in another recording, which takes [length]. */
+    fun inRecording(length: Long) = copy(heardToMs = scaled(heardToMs, audioLength, length), heardOf = length)
+
     /** How far you are, in whichever way you used last. */
     val part get() = (if (listenedLast) heardPart ?: readPart else readPart ?: heardPart) ?: 0f
     /** Where listening goes on: from the start again, once it's finished. */
@@ -91,13 +118,20 @@ class Library(dir: File, scope: CoroutineScope, private val now: () -> Long = Sy
 
     /** Deletes the files of one way, and keeps the book with how far you were. */
     suspend fun removeFiles(id: String, audio: Boolean) {
-        change(id) { if (audio) it.copy(audio = null) else it.copy(text = null) }
+        change(id) { if (audio) it.copy(audio = null, heardOf = it.audioLength) else it.copy(text = null, readOf = it.textLength) }
         withContext(Dispatchers.IO) { folder(id, audio).deleteRecursively() }
     }
-    suspend fun remove(id: String) {
-        store.update { a -> All(a.books.filter { it.id != id }) }
-        withContext(Dispatchers.IO) { File(files, folderName(id)).deleteRecursively() }
+    suspend fun remove(id: String) { merge { all -> all.filter { it.id != id } } }
+
+    /** Changes the whole library at once. The files of books that are gone go too; their ids come back. */
+    suspend fun merge(change: (List<Book>) -> List<Book>): Set<String> {
+        var gone = emptySet<String>()
+        store.update { a -> All(change(a.books)).also { new -> gone = a.books.map { it.id }.toSet() - new.books.map { it.id }.toSet() } }
+        withContext(Dispatchers.IO) { gone.forEach { File(files, folderName(it)).deleteRecursively() } }
+        return gone
     }
+    /** The file couldn't be read, so what's here isn't everything. */
+    val damaged get() = store.damaged
 
     fun folder(id: String, audio: Boolean) = File(File(files, folderName(id)), if (audio) "audio" else "text")
     fun file(id: String, audio: Boolean, name: String) = File(folder(id, audio), name)
@@ -108,6 +142,9 @@ class Library(dir: File, scope: CoroutineScope, private val now: () -> Long = Sy
         fun folderName(id: String) = java.security.MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
     }
 }
+
+internal fun scaled(n: Int, of: Int, to: Int): Int = scaled(n.toLong(), of.toLong(), to.toLong()).toInt()
+internal fun scaled(n: Long, of: Long, to: Long): Long = if (of <= 0 || of == to) (if (to > 0) n.coerceAtMost(to) else n) else (n.toDouble() * to / of).toLong().coerceIn(0, to)
 
 /**
  * Finds the same place in the other way of having a book: the chapter with the same name or number, and as far into it.

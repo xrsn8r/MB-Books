@@ -29,6 +29,8 @@ class Store<T : Any>(private val file: File, private val type: KSerializer<T>, p
     private val lock = Mutex()
     private val state = MutableStateFlow<T?>(null)
     val value: StateFlow<T?> = state
+    /** The file was there, but it couldn't be read. */
+    @Volatile var damaged = false; private set
 
     suspend fun get(): T = state.value ?: lock.withLock { read() }
 
@@ -43,6 +45,6 @@ class Store<T : Any>(private val file: File, private val type: KSerializer<T>, p
 
     private suspend fun read(): T = state.value ?: withContext(Dispatchers.IO) {
         if (!file.exists()) empty
-        else runCatching { AppJson.decodeFromString(type, file.readText()) }.getOrElse { file.renameTo(File(file.parentFile, "${file.name}.broken")); empty }
+        else runCatching { AppJson.decodeFromString(type, file.readText()) }.getOrElse { damaged = true; file.renameTo(File(file.parentFile, "${file.name}.broken")); empty }
     }.also { state.value = it }
 }

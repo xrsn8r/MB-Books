@@ -39,7 +39,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); open(intent) }
-    override fun onResume() { super.onResume(); if (!isFinishing) { app.updates.appOpened(); app.keySync.appOpened() } }
+    override fun onResume() { super.onResume(); if (!isFinishing) { app.updates.appOpened(); app.keySync.appOpened(); app.sync.request(500) } }
+    override fun onStop() { super.onStop(); if (Crash.pending(this) == null) app.sync.flush() }
 
     private fun open(intent: Intent) {
         if (askedByVoice(this, intent, ListeningService::class.java)) return

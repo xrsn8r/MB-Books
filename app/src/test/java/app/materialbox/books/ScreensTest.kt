@@ -7,6 +7,11 @@ import kotlinx.coroutines.launch
 import org.junit.Assert.assertTrue
 import app.materialbox.books.addons.Copy
 import app.materialbox.books.data.Language
+import app.materialbox.books.data.Backup
+import app.materialbox.books.data.ThemeMode
+import app.materialbox.books.data.Highlight
+import app.materialbox.books.data.Prefs
+import app.materialbox.books.data.restore
 import app.materialbox.books.data.Languages
 import androidx.compose.ui.test.captureToImage
 import org.robolectric.Shadows.shadowOf
@@ -100,9 +105,35 @@ class ScreensTest : Pages() {
         player(); open("More for this audiobook", "Start over"); press("Mark as finished"); until("finished") { book().shelf == ShelfKind.FINISHED }
     }
 
-    @Test fun keySyncPage() {
-        fill(); show(); tap("Settings")
-        see("Sync the key"); shot("settings-sync"); press("Sync the key"); compose.onNodeWithText("Uses the key from MaterialBox", substring = true).assertExists(); shot("key-sync", true)
+    @Test fun syncAndBackupPages() {
+        FakeSync().use { fake ->
+            fake.profiles = """[{"id":"me","name":"Alex"},{"id":"kid","name":"Ivy","locked":true}]"""
+            fill(); show(); tap("Settings"); see("Your library and places on all your devices"); shot("settings-sync"); press("Your library and places on all your devices"); settle(20); shot("sync-in", true)
+            // Signed in as another device would be.
+            kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.Default) { container.sync.startCode(fake.url).let { c -> val t = java.net.URI(fake.url + "/api/recovery").toURL().readText().let { Regex("\"token\":\"([^\"]+)").find(it)!!.groupValues[1] }
+                (java.net.URI(fake.url + "/api/pair/approve").toURL().openConnection() as java.net.HttpURLConnection).run { requestMethod = "POST"; doOutput = true; setRequestProperty("Authorization", "Bearer $t"); outputStream.use { it.write("{\"code\":\"${c.code}\"}".toByteArray()) }; responseCode }
+                container.sync.awaitCode(c) } }
+            until("profiles") { compose.onAllNodesWithText("Ivy").fetchSemanticsNodes().isNotEmpty() }; settle(20); shot("sync-who", true)
+            press("Ivy"); compose.onNodeWithText("Enter Ivy's PIN.").assertExists(); press("Back"); press("Alex"); until("synced") { container.sync.state.value.run { profile != null && last > 0 } }; settle(20); shot("sync-on", true)
+            press("Sync key"); compose.onNodeWithText(container.sync.state.value.key!!).assertExists(); press("Done"); press("Add a device"); until("code") { compose.onAllNodesWithText("WXYZ-", substring = true).fetchSemanticsNodes().isNotEmpty() }; settle(20); shot("sync-add", true); press("Cancel")
+            press("Sign out"); compose.onNodeWithText("Everything stays on this phone", substring = true).assertExists(); compose.onAllNodesWithText("Sign out").onFirst().performClick(); until("out") { !container.sync.state.value.signedIn }
+            compose.onNode(isDialog()).performTouchInput { down(androidx.compose.ui.geometry.Offset(width / 2f, 60f)); up() }; settle(30)
+        }
+        see("Backup"); press("Backup"); settle(20); compose.onNodeWithText("Include keys").assertExists(); shot("backup", true)
+    }
+
+    @Test fun aBackupBringsItBack() {
+        fill(); run { val (repo, all) = container.addons.browse(home + "/repo.json"); all.forEach { container.addons.install(repo.url, it) }; val asks = container.addons.settings("text").first(); container.addons.set("text", asks, "https://shelf.example")
+            container.prefs.update { it.copy(theme = ThemeMode.LIGHT, googleKey = "g-key", aiKey = "sk-ai", torBox = "box-token") }; container.library.change(ferry) { it.copy(highlights = listOf(Highlight(3, 9, "music", 5))) } }
+        var plain = ""; var full = ""; run { plain = Backup.of(container, false).text(); full = Backup.of(container, true).text() }
+        for (secret in listOf("g-key", "sk-ai", "box-token", "shelf.example")) { org.junit.Assert.assertFalse(secret, secret in plain); assertEquals(secret, secret != "box-token", secret in full) }
+        // Everything is gone, then one book is read further than in the backup.
+        run { container.addons.remove("text"); container.library.merge { all -> all.filter { it.id == "paper boats/lane" }.map { it.copy(opened = 9_999, readTo = 77) } }; container.prefs.update { Prefs(torBox = "other") }; container.restore(Backup.read(full)) }
+        assertEquals(8, container.library.books.value!!.size); assertEquals("music", book().highlights.single().text); assertEquals(5_404_000, book().heardToMs); assertEquals(77, book("paper boats/lane").readTo)
+        container.prefs.value.value!!.run { assertEquals(ThemeMode.LIGHT, theme); assertEquals("g-key", googleKey); assertEquals("sk-ai", aiKey); assertEquals("other", torBox) }
+        // The addon's script is fetched again when it's needed, and still knows what was filled in.
+        run { assertEquals("https://shelf.example", container.addons.setting("text", container.addons.settings("text").first())) }
+        assertEquals("That isn't a backup of MB Books", runCatching { Backup.read("[]") }.exceptionOrNull()!!.message); org.junit.Assert.assertTrue("newer" in runCatching { Backup.read("{\"mbBooks\":9}") }.exceptionOrNull()!!.message!!)
     }
 
     @Test fun libraryAndSearch() {

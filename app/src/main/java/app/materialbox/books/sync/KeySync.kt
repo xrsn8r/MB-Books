@@ -3,18 +3,13 @@ package app.materialbox.books.sync
 import app.materialbox.books.ai.AiModel
 import app.materialbox.books.data.Prefs
 import app.materialbox.books.data.Store
-import app.materialbox.common.Handover
-import app.materialbox.common.LoginReply
-import app.materialbox.common.PairClaim
-import app.materialbox.common.PairCode
-import app.materialbox.common.PairSecret
 import app.materialbox.common.SyncException
 import app.materialbox.common.SyncServer
 import app.materialbox.common.attempt
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
@@ -32,12 +27,15 @@ import kotlinx.serialization.json.contentOrNull
 import okhttp3.OkHttpClient
 
 /**
- * Shares the OpenRouter key and the model with MaterialBox, through your own sync server. They're in the space every
+ * Shares the OpenRouter key and the model with MaterialBox, through the server you're signed in to for [BooksSync]. They're in the space every
  * profile there shares; nothing else in it is touched. An empty value is a removed one. The newest change wins.
  */
-class KeySync(http: OkHttpClient, file: File, private val prefs: Store<Prefs>, private val scope: CoroutineScope, private val deviceName: String, private val now: () -> Long = System::currentTimeMillis) {
+class KeySync(
+    http: OkHttpClient, file: File, private val prefs: Store<Prefs>, private val scope: CoroutineScope,
+    /** The server and this phone's token, when signed in. */ private val signIn: () -> Pair<String, String>?, /** The server doesn't know this phone any more. */ private val onSignedOut: suspend () -> Unit = {}, private val now: () -> Long = System::currentTimeMillis,
+) {
     @Serializable data class Agreed(val value: String, val at: Long)
-    @Serializable data class Kept(val server: String? = null, val token: String? = null, val agreed: Map<String, Agreed> = emptyMap(), val last: Long = 0, val problem: String? = null)
+    @Serializable data class Kept(/** The sign-in that the rest is about. */ val token: String? = null, val agreed: Map<String, Agreed> = emptyMap(), val last: Long = 0, val problem: String? = null)
 
     /** The server takes values as JSON, unlike the spaces it can't read. */
     @Serializable private data class Entry(val kind: String, val key: String, val value: JsonElement? = null, val updatedAt: Long, val deleted: Boolean = false)
@@ -53,47 +51,24 @@ class KeySync(http: OkHttpClient, file: File, private val prefs: Store<Prefs>, p
     private val api = SyncServer(http, json)
     private val store = Store(file, Kept.serializer(), Kept()); private val turn = Mutex()
     val state: StateFlow<Kept?> = store.value
-    private val _busy = MutableStateFlow(false); val busy: StateFlow<Boolean> = _busy
 
-    fun start() {
-        scope.launch {
-            store.get(); sync()
-            prefs.value.filterNotNull().map(::values).distinctUntilChanged().drop(1).collectLatest { delay(SETTLE_MS); sync() }
-        }
+    /** Once the sign-in was read. [signedIn] says when it changes. */
+    fun start(signedIn: Flow<*>) {
+        scope.launch { signedIn.distinctUntilChanged().collectLatest { sync() } }
+        scope.launch { prefs.get(); prefs.value.filterNotNull().map { values(it) to it.shareKey }.distinctUntilChanged().drop(1).collectLatest { delay(SETTLE_MS); sync() } }
     }
     /** The app is back on the screen: the key may have changed elsewhere. */
     fun appOpened() { scope.launch { if (now() - store.get().last > REST_MS) sync() } }
 
-    /** Signs in with the code that another signed-in device shows. */
-    suspend fun signIn(address: String, typed: String) {
-        val server = SyncServer.address(address)
-        val c = api.read(PairCode.serializer(), api.call("POST", "$server/api/pair/claim", body = api.body(PairClaim.serializer(), PairClaim(typed.trim(), deviceName, Handover().publicKey))))
-        val until = now() + c.expiresInSeconds.coerceAtMost(300) * 1000
-        while (now() < until) {
-            delay(c.intervalSeconds * 1000L)
-            val (status, text) = attempt { api.raw("POST", "$server/api/pair/poll", body = api.body(PairSecret.serializer(), PairSecret(c.secret))) }.getOrNull() ?: continue
-            when (status) {
-                200 -> { val token = api.read(LoginReply.serializer(), text).token; turn.withLock { store.update { Kept(server, token) } }; return sync() }
-                202, 429 -> continue
-                410 -> break
-                else -> throw api.refusal(status, text)
-            }
-        }
-        throw SyncException("This code has expired. Get a new one.")
-    }
-
-    /** The key stays here and on the server. */
-    suspend fun signOut() = turn.withLock {
-        val k = store.get(); attempt { api.call("POST", (k.server ?: return@withLock) + "/api/logout", k.token) }
-        store.update { Kept(server = k.server) }; Unit
-    }
-
     /** What went wrong is in [state]. */
     suspend fun sync() = turn.withLock {
-        val k = store.get(); val token = k.token ?: return@withLock; _busy.value = true
-        try { attempt { exchange(k, k.server!!, token) }.onFailure { e ->
-            store.update { if ((e as? SyncException)?.code == 401) Kept(server = k.server, problem = e.message) else it.copy(problem = if (e is SyncException) e.message else "The key couldn't be synced. Try again later.") }
-        } } finally { _busy.value = false }
+        val (server, token) = signIn()?.takeIf { prefs.get().shareKey } ?: return@withLock run { store.update { Kept() }; Unit }
+        val k = store.get().let { if (it.token == token) it else Kept(token) }
+        var out = false
+        attempt { exchange(k, server, token) }.onFailure { e ->
+            if ((e as? SyncException)?.code == 401) { store.update { Kept() }; out = true } else store.update { k.copy(problem = if (e is SyncException) e.message else "The key couldn't be synced. Try again later.") }
+        }
+        if (out) onSignedOut()
     }
 
     private suspend fun exchange(k: Kept, server: String, token: String) {
@@ -118,7 +93,7 @@ class KeySync(http: OkHttpClient, file: File, private val prefs: Store<Prefs>, p
             next
         })
         // Remembered as this app writes it, so MaterialBox's extra details don't look like a change here.
-        store.update { it.copy(agreed = agreed.mapValues { (name, a) -> if (name in take) a.copy(value = after.getValue(name)) else a }, last = now(), problem = null) }
+        store.update { k.copy(agreed = agreed.mapValues { (name, a) -> if (name in take) a.copy(value = after.getValue(name)) else a }, last = now(), problem = null) }
     }
 
     private suspend fun pull(server: String, token: String, changes: List<Entry>): Map<String, Entry> {

@@ -51,6 +51,9 @@ class Picks(dir: File, private val router: OpenRouter, private val details: Deta
     private var failedAt = 0L
 
     suspend fun load() { store.get() }
+    val damaged get() = store.damaged
+    /** What was turned down on another device, or no longer is. */
+    suspend fun mergeDeclined(new: List<String>, gone: Set<String>) { store.update { k -> k.copy(declined = (k.declined.filter { it !in gone && it !in new } + new).takeLast(MAX_DECLINED)) } }
     suspend fun models() = router.models()
 
     /** Keeps the key once OpenRouter takes it. Throws with the reason when it doesn't. */

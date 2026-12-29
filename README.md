@@ -12,17 +12,29 @@ A reader and audiobook player for Android, in one app and in one place in the bo
 - **Addons:** paste a repository link under **Settings → Addons**. Addons in the [Cinder format](https://github.com/TrexxyMon/Cinder-Extensions) can look for copies of a book. The app comes with none. One that works with OPDS connects it to your own book server. They run closed off from your phone, your files and the other addons, so a few that need Cinder's own browser don't work. Addons are made by others, and what they find is up to them: only get books you have the right to.
 - **TorBox:** some addons find links that need [TorBox](https://torbox.app). Sign in once, under **Settings → Addons** or in Settings, and all of them can use it.
 - **Whole series:** when a copy turns out to hold several books, you choose which to download, and each becomes a book of its own. This works for copies that come through TorBox. With your OpenRouter key, AI sorts collections whose file names aren't clear.
-- **OpenRouter key:** can be shared with MaterialBox through your own sync server, so it only has to be entered once.
+- **Sync:** your library, places, bookmarks, highlights, addons and settings on all your devices, through your own [MaterialBox server](https://github.com/xrsn8r/MaterialBox/tree/main/server) (1.21.0 or later). See [Sync](#sync).
+- **Backup:** the same in one file, under **Settings → Backup**. Keys only go in when you ask for it, sign-ins never.
 - **Languages:** hide copies in languages you don't read, and choose the only ones audiobooks may be in, under **Settings → Languages**. Many addons don't say what a copy is in; those stay, below the ones that do, unless you hide them too.
 - **Recommendations:** with your own [OpenRouter](https://openrouter.ai) key, an AI model you choose suggests books on Home, each with a reason. Swipe to one, then add it to **Want to read** or turn it down. **Ask for a book** takes a wish in your own words. Only books that Google Books or Open Library know are shown. Each request sends the titles and authors in your library, the ones you turned down and what you write about your taste to OpenRouter and the model's maker. Nothing is sent without a key and a model.
 - **Book details** come from Google Books (with your own free API key), Apple's audiobooks and [Open Library](https://openlibrary.org). Drag them into the order you trust. They get the titles you search for and the ones in your library, nothing else.
 - **Living cover:** every page takes its light from the cover of the book you're in.
 
-What it can't do yet: open PDF or Kindle files, stream an audiobook before it's downloaded, or sync between devices.
+What it can't do yet: open PDF or Kindle files, or play an audiobook before it's downloaded.
 
 ## Install
 
 Download the APK from [Releases](https://github.com/xrsn8r/MB-Books/releases/latest) on a phone with Android 12 or newer. After that, the app offers its own updates.
+
+## Sync
+
+1. Update your server to 1.21.0 or later.
+2. In MaterialBox, open **Settings → Accounts → Sign in a device** to get a code.
+3. In MB Books, open **Settings → Sync**, enter your server's address and the code, and choose your profile.
+4. For the next device, use **Add a device** there: its code also hands over the key that opens your books.
+
+Everything is encrypted on your phone first, so the server can't read it. Keep the **sync key** somewhere safe; without it or another signed-in device, nobody can open what was synced. The files of books aren't sent: on another device a book shows how far you are, and you download a copy there. Places are fitted to that copy when it's another edition or recording. Removing a book removes it on every device, with its files.
+
+Your OpenRouter key is shared with MaterialBox, and that one the server can read. You can turn it off in the same place. Your TorBox sign-in stays on each device.
 
 ## Android Auto
 

@@ -1,5 +1,12 @@
 package app.materialbox.books
 
+import app.materialbox.books.sync.BooksSync
+import app.materialbox.books.sync.SyncedAddons
+import app.materialbox.books.sync.SyncedBooks
+import app.materialbox.books.sync.SyncedDeclined
+import app.materialbox.books.sync.SyncedSettings
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import okio.Path.Companion.toOkioPath
 import kotlin.concurrent.thread
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
@@ -72,14 +79,24 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     val picks = Picks(dir, router, find, library, prefs, scope)
     val torBox = TorBox(http, torBoxBase) { prefs.value.value?.torBox }
     val fetching = Fetching(library, addons, torBox, http, AudioProbe(::look), scope, mayLoad = { prefs.value.value?.wifiOnly != true || !metered() }, onStart = { FetchingService.start(app) }, sorter = Sorter(router) { prefs.value.value })
-    val keySync = KeySync(http, File(dir, "sync.json"), prefs, scope, "MB Books on ${android.os.Build.MODEL}")
+    internal val addonParts = SyncedAddons(addons)
+    internal val settingParts = SyncedSettings(prefs)
+    internal val declinedParts = SyncedDeclined(picks)
+    internal val bookParts = SyncedBooks(library) { gone -> for (id in gone) listOf(true, false).forEach { fetching.forget(fetching.key(id, it)) } }
+    val sync = BooksSync(http, File(dir, "account.json"), scope, "MB Books on ${android.os.Build.MODEL}", listOf(bookParts, addonParts, declinedParts, settingParts))
+    val keySync = KeySync(http, File(dir, "sync.json"), prefs, scope, { sync.signIn }, { sync.signOut() })
     val listening = Listening(app, library, scope) { it.speed ?: prefs.value.value?.speed ?: 1f }
     val updates by lazy { Updates(app, http, scope) }
 
     init {
         scope.launch { prefs.get(); prefs.value.collect { p -> if (p != null) { find.key = p.googleKey; find.order = p.sources } } }
-        scope.launch { library.load(); library.tidy(); addons.load(); picks.load() }
-        keySync.start()
+        scope.launch {
+            prefs.get(); library.load(); addons.load(); picks.load()
+            withContext(Dispatchers.IO) { BooksSync.takeOver(File(dir, "sync.json"), File(dir, "account.json")) }
+            sync.start(merge(library.books, addons.state, addons.changes, picks.kept.map { it?.declined }, prefs.value), prefs.damaged || library.damaged || addons.damaged || picks.damaged)
+            keySync.start(sync.state.map { it.signedIn }); sync.request()
+            library.tidy()
+        }
     }
 
     /** Books opened from another app. */

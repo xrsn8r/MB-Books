@@ -1,5 +1,7 @@
 package app.materialbox.books.ui
 
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,7 +67,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(room: Dp) {
     val app = LocalAppContainer.current; val go = LocalGo.current; val saved by app.prefs.value.collectAsLive(); val p = saved ?: return
-    val shelf by app.addons.state.collectAsLive(); val books by app.library.books.collectAsLive(); val update by app.updates.state.collectAsLive(); val synced by app.keySync.state.collectAsLive()
+    val shelf by app.addons.state.collectAsLive(); val books by app.library.books.collectAsLive(); val update by app.updates.state.collectAsLive(); val synced by app.sync.state.collectAsLive()
     var asked by rememberSaveable { mutableStateOf<String?>(null) }
     val more: @Composable RowScope.() -> Unit = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = quiet) }
     Backdrop(books?.maxByOrNull { it.opened }?.cover, strength = 0.55f, until = 0.36f)
@@ -80,10 +82,13 @@ fun SettingsScreen(room: Dp) {
             Line("Only download on Wi-Fi", null) { Toggle(p.wifiOnly, "Only download on Wi-Fi") { on -> app.change { it.copy(wifiOnly = on) } } }
         }
         group("Recommendations") {
-            Line("OpenRouter", if (p.aiKey == null) "Books suggested for you, by an AI model you choose" else p.aiModel?.let { "${it.name} · ${it.priceLabel}" } ?: "Choose a model to get started", onClick = { asked = "ai" }, end = more); CardLine()
-            Line("Sync the key", synced?.let { it.problem ?: if (it.token != null) "Shared with MaterialBox" else null } ?: "Share it with MaterialBox through your sync server", onClick = { asked = "sync" }, end = more)
+            Line("OpenRouter", if (p.aiKey == null) "Books suggested for you, by an AI model you choose" else p.aiModel?.let { "${it.name} · ${it.priceLabel}" } ?: "Choose a model to get started", onClick = { asked = "ai" }, end = more)
             if (p.aiKey != null) { CardLine(); Line("What you like", p.likes.ifBlank { "Say it in your own words, besides what's in your library" }, onClick = { asked = "likes" }, end = more); CardLine()
                 Line("Refresh by itself", "At most once a day, when your library has changed") { Toggle(p.aiAuto, "Refresh by itself") { on -> app.change { it.copy(aiAuto = on) } } } }
+        }
+        group("Your devices") {
+            Line("Sync", syncLine(synced), onClick = { asked = "sync" }, end = more); CardLine()
+            Line("Backup", "Your library and settings in one file", onClick = { asked = "backup" }, end = more)
         }
         group("Reading and listening") {
             Line("Pages", "${p.reading.paper.title} · ${p.reading.font.title} · ${if (p.reading.scroll) "scrolling" else "turning pages"}", onClick = { asked = "pages" }, end = more); CardLine()
@@ -106,7 +111,8 @@ fun SettingsScreen(room: Dp) {
         "torbox" -> TorBoxSheet(p.torBox != null) { asked = null }
         "languages" -> LanguagesSheet(p.languages, { asked = null }) { change -> app.change { it.copy(languages = change(it.languages)) } }
         "ai" -> OpenRouterSheet(p) { asked = null }
-        "sync" -> KeySyncSheet { asked = null }
+        "sync" -> SyncSheet { asked = null }
+        "backup" -> BackupSheet { asked = null }
         "likes" -> LikesSheet(p.likes) { asked = null }
         "pages" -> GlassSheet({ asked = null }) { SheetTitle("Pages"); PageSettings(p.reading) { change -> app.change { it.copy(reading = change(it.reading)) } } }
         "speed" -> SpeedSheet(p.speed, { asked = null }) { s -> app.change { it.copy(speed = s) } }
@@ -117,9 +123,9 @@ private fun LazyListScope.group(title: String, content: @Composable ColumnScope.
 
 /** A field on glass, with a button in it unless [button] is null. */
 @Composable
-fun GlassField(value: String, onValue: (String) -> Unit, hint: String, button: String?, secret: Boolean = false, busy: Boolean = false, onDone: () -> Unit) = Row(Modifier.padding(horizontal = 18.dp).fillMaxWidth().clip(CircleShape).background(veil).padding(start = 22.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+fun GlassField(value: String, onValue: (String) -> Unit, hint: String, button: String?, secret: Boolean = false, keyboard: KeyboardType = KeyboardType.Unspecified, capitals: Boolean = false, busy: Boolean = false, onDone: () -> Unit) = Row(Modifier.padding(horizontal = 18.dp).fillMaxWidth().clip(CircleShape).background(veil).padding(start = 22.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
     BasicTextField(value, onValue, Modifier.weight(1f).semantics { contentDescription = hint }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = ink), cursorBrush = SolidColor(ink), visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false), keyboardActions = KeyboardActions(onDone = { if (value.isNotBlank() && !busy) onDone() })) { field -> Box { if (value.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = quiet, maxLines = 1); field() } }
+        keyboardOptions = KeyboardOptions(capitalization = if (capitals) KeyboardCapitalization.Characters else KeyboardCapitalization.Unspecified, keyboardType = keyboard, imeAction = ImeAction.Done, autoCorrectEnabled = false), keyboardActions = KeyboardActions(onDone = { if (value.isNotBlank() && !busy) onDone() })) { field -> Box { if (value.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = quiet, maxLines = 1); field() } }
     Spacer(Modifier.width(8.dp)); if (busy) Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), color = ink) } else if (button == null) Spacer(Modifier.size(1.dp, ButtonHeight)) else PillButton(button, null, bright = true, enabled = value.isNotBlank(), onClick = onDone)
 }
 

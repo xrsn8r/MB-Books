@@ -3,7 +3,9 @@ package app.materialbox.books
 import app.materialbox.books.ai.AiModel
 import app.materialbox.books.data.Prefs
 import app.materialbox.books.data.Store
+import app.materialbox.books.sync.BooksSync
 import app.materialbox.books.sync.KeySync
+import org.junit.Assert.assertFalse
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.io.IOException
@@ -80,8 +82,15 @@ class KeySyncTest {
     private fun boxHas(): Map<String, String?> = Json.parseToJsonElement(ask("/api/sync", """{"profile":"_account","since":0,"changes":[]}""", box)).jsonObject["changes"]!!.jsonArray.map { it.jsonObject }.associate { it["key"]!!.jsonPrimitive.content to it["value"]?.jsonPrimitive?.contentOrNull }
     private fun boxSets(name: String, value: String) { Thread.sleep(3); ask("/api/sync", """{"profile":"_account","since":0,"changes":[{"kind":"setting","key":"$name","value":${JsonPrimitive(value)},"updatedAt":${System.currentTimeMillis()}}]}""", box) }
 
-    private class Phone(val prefs: Store<Prefs>, val sync: KeySync)
-    private fun phone(name: String, start: Prefs = Prefs()) = Store(File(dir, "$name.json"), Prefs.serializer(), start).let { Phone(it, KeySync(http, File(dir, "$name-sync.json"), it, scope, name)) }
+    private class Phone(val prefs: Store<Prefs>, val account: BooksSync, val sync: KeySync) {
+        suspend fun signIn(at: String, code: String) { account.awaitCode(account.claimCode(at, code)); sync.sync() }
+        suspend fun signOut() { account.signOut(); sync.sync() }
+        val signedIn get() = account.state.value.signedIn
+    }
+    private fun phone(name: String, start: Prefs = Prefs()): Phone {
+        val prefs = Store(File(dir, "$name.json"), Prefs.serializer(), start); val account = BooksSync(http, File(dir, "$name-account.json"), scope, name, emptyList())
+        return Phone(prefs, account, KeySync(http, File(dir, "$name-sync.json"), prefs, scope, { account.signIn }, { account.signOut() }))
+    }
     private val model = """{"id":"m/small","name":"Small","promptPrice":1.0E-7,"completionPrice":4.0E-7,"structured":true,"lowEffort":true,"limitsTokens":true,"maxAnswer":8000,"canSkipThinking":true,"later":1}"""
 
     @After fun stop() { scope.cancel(); fake?.stop(0); real?.destroy(); real?.waitFor() }
@@ -89,8 +98,8 @@ class KeySyncTest {
     @Test fun takesTheKeyFromMaterialBoxAndGivesItBack() = runBlocking {
         boxSets("openrouter_key", "sk-one"); boxSets("openrouter_model", model); boxSets("tmdb_key", "other")
         val p = phone("a", Prefs(aiKey = "sk-old"))
-        try { p.sync.signIn(home, "WRNG-2222"); fail() } catch (e: IOException) { assertEquals("That code is wrong or has expired", e.message) }
-        p.sync.signIn(home, code())
+        try { p.signIn(home, "WRNG-2222"); fail() } catch (e: IOException) { assertEquals("That code is wrong or has expired", e.message) }
+        p.signIn(home, code())
         // What the account has comes first.
         assertEquals("sk-one", p.prefs.get().aiKey); assertEquals(AiModel("m/small", "Small", 1e-7, 4e-7, structured = true, lowEffort = true, canSkipThinking = true, maxAnswer = 8000), p.prefs.get().aiModel); assertNull(p.sync.state.value!!.problem)
         // Taking it over isn't a change of its own: nothing goes back.
@@ -104,21 +113,27 @@ class KeySyncTest {
         // A model this version can't read isn't touched.
         boxSets("openrouter_model", "later"); p.sync.sync(); assertEquals("m/small", p.prefs.get().aiModel!!.id); assertEquals("later", boxHas()["openrouter_model"])
 
-        p.prefs.update { it.copy(aiKey = "sk-five") }; p.sync.signOut(); p.sync.sync(); assertEquals("sk-five", p.prefs.get().aiKey); assertEquals("", boxHas()["openrouter_key"]); assertNull(p.sync.state.value!!.token)
+        p.prefs.update { it.copy(aiKey = "sk-five") }; p.signOut(); p.sync.sync(); assertEquals("sk-five", p.prefs.get().aiKey); assertEquals("", boxHas()["openrouter_key"]); assertFalse(p.signedIn)
+    }
+
+    @Test fun theKeyCanStayOutOfIt() = runBlocking {
+        boxSets("openrouter_key", "sk-one"); val p = phone("a", Prefs(aiKey = "sk-mine", shareKey = false)); p.signIn(home, code())
+        assertEquals("sk-mine", p.prefs.get().aiKey); assertEquals("sk-one", boxHas()["openrouter_key"])
+        p.prefs.update { it.copy(shareKey = true) }; p.sync.sync(); assertEquals("sk-one", p.prefs.get().aiKey)
     }
 
     @Test fun bringsAlongAKeyTheAccountDoesntHave() = runBlocking {
         val p = phone("a", Prefs(aiKey = "sk-mine", aiModel = AiModel("m/small", "Small", 1e-7, 4e-7, structured = true, maxAnswer = 16_000)))
-        p.sync.signIn(home, code()); assertEquals("sk-mine", boxHas()["openrouter_key"])
+        p.signIn(home, code()); assertEquals("sk-mine", boxHas()["openrouter_key"])
         val m = Json.parseToJsonElement(boxHas()["openrouter_model"]!!).jsonObject; assertEquals("4.0E-7", m["completionPrice"]!!.jsonPrimitive.content); assertEquals("true", m["limitsTokens"]!!.jsonPrimitive.content)
         // A second phone gets both.
-        val q = phone("b"); q.sync.signIn(home, code()); assertEquals("sk-mine", q.prefs.get().aiKey); assertEquals(p.prefs.get().aiModel, q.prefs.get().aiModel)
+        val q = phone("b"); q.signIn(home, code()); assertEquals("sk-mine", q.prefs.get().aiKey); assertEquals(p.prefs.get().aiModel, q.prefs.get().aiModel)
     }
 
     @Test fun signedOutByTheServer() = runBlocking {
-        val p = phone("a", Prefs(aiKey = "sk-mine")); p.sync.signIn(home, code())
+        val p = phone("a", Prefs(aiKey = "sk-mine")); p.signIn(home, code())
         if (script != null) return@runBlocking
         synchronized(records) { tokens -= "books" }; p.sync.sync()
-        assertNull(p.sync.state.value!!.token); assertTrue("signed out" in p.sync.state.value!!.problem!!); assertEquals("sk-mine", p.prefs.get().aiKey)
+        assertFalse(p.signedIn); assertEquals("sk-mine", p.prefs.get().aiKey)
     }
 }

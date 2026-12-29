@@ -1,5 +1,7 @@
 package app.materialbox.books.ui
 
+import app.materialbox.books.data.Bookmark
+import kotlin.math.abs
 import android.content.ClipData
 import android.content.Intent
 import androidx.activity.compose.BackHandler
@@ -158,6 +160,11 @@ private fun Reader(book: Book, text: BookText, epub: Epub, at: Int?, reading: Re
     fun saw(from: Int, to: Int) { place = from; app.scope.launch { app.library.read(book.id, from, to) } }
     fun clear() { chosen = null; asked = false; held = null }
     HideSystemBars(!bar); KeepAwake()
+    // They may come from another edition, on another device.
+    LaunchedEffect(text) {
+        val here = withContext(Dispatchers.Default) { book.highlights.associateWith(text::settled).filter { (a, b) -> a != b } }
+        if (here.isNotEmpty()) app.library.change(book.id) { b -> b.copy(highlights = b.highlights.map { here[it] ?: it }.sortedBy { it.from }) }
+    }
     BackHandler(chosen != null || held != null) { clear() }
 
     // Room for the bars whether they show or not, so the text never moves.
@@ -190,7 +197,7 @@ private fun Reader(book: Book, text: BookText, epub: Epub, at: Int?, reading: Re
             ReaderBar(book, text, place, chapter, { sheet = it }, {
                 val copy = book.text; val audio = book.audio
                 if (copy != null && audio != null) { app.listening.play(book, SamePlace.inAudio(place, copy, audio)); onListen(book) } else sheet = "audio"
-            }) { app.scope.launch { app.library.change(book.id) { b -> val here = b.bookmarks.filter { pageOf(it) == pageOf(place) }; b.copy(bookmarks = if (here.isEmpty()) (b.bookmarks + place).sorted() else b.bookmarks - here.toSet()) } } }
+            }) { app.scope.launch { app.library.change(book.id) { b -> val here = b.bookmarks.filter { pageOf(it.place) == pageOf(place) }; b.copy(bookmarks = if (here.isEmpty()) (b.bookmarks + Bookmark(place)).sortedBy { it.place } else b.bookmarks - here.toSet()) } } }
         }
         val c = chosen; val h = held
         AnimatedVisibility(asked && c != null || h != null, Modifier.align(Alignment.BottomCenter), enter = slideInVertically { it } + fadeIn(), exit = fadeOut()) {
@@ -222,6 +229,22 @@ internal fun List<Highlight>.marked(new: Highlight, words: (Int, Int) -> String)
     val touching = filter { it.from <= new.to && new.from <= it.to }; if (touching.isEmpty()) return (this + new).sortedBy { it.from }
     val from = minOf(new.from, touching.minOf { it.from }); val to = maxOf(new.to, touching.maxOf { it.to })
     return (this - touching.toSet() + new.copy(from = from, to = to, text = words(from, to))).sortedBy { it.from }
+}
+
+/** Where the words of [h] are in this edition: the nearest place that has them, or where it was. */
+internal fun BookText.settled(h: Highlight): Highlight {
+    if (h.text.isEmpty() || words(h.from, h.to) == h.text) return h
+    val lines = h.text.split("\n"); var best: Highlight? = null
+    for (i in 0..blocks.size - lines.size) {
+        var at = blocks[i].text.indexOf(lines.first())
+        while (at >= 0) {
+            val from = blocks[i].at + at; val last = blocks[i + lines.lastIndex]
+            val end = if (lines.size == 1) from + lines[0].length else last.at + lines.last().length
+            if (words(from, end) == h.text && (best == null || abs(from - h.from) < abs(best.from - h.from))) best = h.copy(from = from, to = end)
+            at = blocks[i].text.indexOf(lines.first(), at + 1)
+        }
+    }
+    return best ?: h
 }
 
 internal fun BookText.words(from: Int, to: Int): String = (blockAt(from)..blockAt(maxOf(to - 1, from))).joinToString("\n") { i -> val b = blocks[i]; b.text.substring((from - b.at).coerceIn(0, b.text.length), (to - b.at).coerceIn(0, b.text.length)) }.trim()
@@ -304,7 +327,7 @@ private fun ReaderBar(book: Book, text: BookText, place: Int, chapter: app.mater
         RoundButton(ListIcon, "Chapters", fill = Color.Transparent) { onSheet("chapters") }
         Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Page settings") { onSheet("look") }.padding(12.dp, 10.dp)) { Text("Aa", style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp), color = ink) }
         PillButton(if (book.audio != null) "Listen from here" else "Get audiobook", ListenIcon, bright = true, onClick = onListen)
-        val marked = book.bookmarks.any { pageOf(it) == pageOf(place) }
+        val marked = book.bookmarks.any { pageOf(it.place) == pageOf(place) }
         RoundButton(if (marked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, if (marked) "Remove bookmark" else "Bookmark", fill = Color.Transparent, onClick = onMark)
     }
 }
@@ -318,7 +341,7 @@ private fun ContentsSheet(book: Book, text: BookText, place: Int, onClose: () ->
     Spacer(Modifier.height(8.dp))
     when (tab) {
         0 -> LazyColumn(state = rememberLazyListState((now - 2).coerceAtLeast(0))) { itemsIndexed(text.chapters) { i, c -> Choice(chapterName(c.title), "Page ${pageOf(c.from)}", i == now) { go(c.from) } } }
-        1 -> if (book.bookmarks.isEmpty()) Nothing("No bookmarks", "Tap the bookmark while you read to keep a page.", Modifier.padding(vertical = 40.dp)) else LazyColumn { itemsIndexed(book.bookmarks) { _, b -> Choice(text.words(b, b + 60).lineSequence().first() + "…", "Page ${pageOf(b)}", false) { go(b) } } }
+        1 -> if (book.bookmarks.isEmpty()) Nothing("No bookmarks", "Tap the bookmark while you read to keep a page.", Modifier.padding(vertical = 40.dp)) else LazyColumn { itemsIndexed(book.bookmarks) { _, (b) -> Choice(text.words(b, b + 60).lineSequence().first() + "…", "Page ${pageOf(b)}", false) { go(b) } } }
         else -> if (book.highlights.isEmpty()) Nothing("No highlights", "Hold a word and drag to mark a passage.", Modifier.padding(vertical = 40.dp)) else LazyColumn { itemsIndexed(book.highlights) { _, h -> Choice("“${h.text}”", "Page ${pageOf(h.from)}", false) { go(h.from) } } }
     }
 }
