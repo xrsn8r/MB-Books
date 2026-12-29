@@ -100,8 +100,8 @@ class ScreensTest : Pages() {
 
     @Test fun settingsAndAddons() {
         fill(); show(); tap("Settings"); compose.onNodeWithText("Where copies of books come from").assertExists(); shot("settings")
-        press("Pages"); settle(20); compose.onNodeWithText("Line spacing").assertExists(); shot("settings-pages", true); press("Paper"); assertEquals(Paper.LIGHT, container.prefs.value.value!!.reading.paper); compose.onAllNodes(isRoot()).onLast().performTouchInput { down(androidx.compose.ui.geometry.Offset(width / 2f, 60f)); up() }; settle(30)
-        press("Addons"); compose.onNodeWithContentDescription("Paste a repository link").performTextInput("$home/repo.json"); settle(); press("Add")
+        see("Pages"); press("Pages"); settle(20); compose.onNodeWithText("Line spacing").assertExists(); shot("settings-pages", true); press("Paper"); assertEquals(Paper.LIGHT, container.prefs.value.value!!.reading.paper); compose.onAllNodes(isRoot()).onLast().performTouchInput { down(androidx.compose.ui.geometry.Offset(width / 2f, 60f)); up() }; settle(30)
+        see("Addons"); press("Addons"); compose.onNodeWithContentDescription("Paste a repository link").performTextInput("$home/repo.json"); settle(); press("Add")
         until("list") { compose.onAllNodesWithText("Archive shelf").fetchSemanticsNodes().isNotEmpty() }; settle(20); shot("addons-list", true); compose.onAllNodesWithText("Add").onLast().performClick(); until("added") { container.addons.state.value!!.books.size == 1 }
         run { val (repo, all) = container.addons.browse("$home/repo.json"); all.forEach { container.addons.install(repo.url, it) } }
         compose.onAllNodes(isRoot()).onLast().performTouchInput { down(androidx.compose.ui.geometry.Offset(width / 2f, 60f)); up() }; settle(30)
