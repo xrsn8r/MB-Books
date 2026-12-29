@@ -67,17 +67,17 @@ class Details(private val http: OkHttpClient, private val google: String = "http
     @Volatile private var appleBack = 0L
 
     /** Books that fit [query]. Throws only when none of the sources could be reached. */
-    suspend fun search(query: String): List<BookInfo> {
+    suspend fun search(query: String, without: Source? = null): List<BookInfo> {
         val q = query.trim(); if (q.isEmpty()) return emptyList()
-        val answers = coroutineScope { order.map { s -> async { attempt { ask(s, q) } } }.awaitAll() }
+        val answers = coroutineScope { (order - setOfNotNull(without)).map { s -> async { attempt { ask(s, q) } } }.awaitAll() }
         if (answers.all { it.isFailure }) throw IOException("Can't look up books right now. Check your connection.")
         return merge(answers.map { it.getOrDefault(emptyList()) }).sortedByDescending { score(it, q) }
     }
 
     /** Everything about one book, or null when nobody knows it. */
-    suspend fun find(title: String, author: String?): BookInfo? {
+    suspend fun find(title: String, author: String?, without: Source? = null): BookInfo? {
         val key = bookKey(title, author); val name = key.substringBefore('/')
-        val all = attempt { search(listOfNotNull(title.replace(Regex("""[(\[].*?[)\]]"""), " ").trim(), author).joinToString(" ")) }.getOrDefault(emptyList())
+        val all = attempt { search(listOfNotNull(title.replace(Regex("""[(\[].*?[)\]]"""), " ").trim(), author).joinToString(" "), without) }.getOrDefault(emptyList())
         return all.firstOrNull { it.key == key } ?: if (author == null) all.firstOrNull { it.key.substringBefore('/') == name } else null
     }
 

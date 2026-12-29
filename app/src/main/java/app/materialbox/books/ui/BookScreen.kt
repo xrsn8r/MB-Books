@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -77,8 +78,9 @@ fun BookScreen(given: BookInfo, onBack: () -> Unit) {
     val shown = part ?: if (book?.here == true) Part.CHAPTERS else Part.ABOUT
     val now by app.listening.now.collectAsLive(); val dark = LocalDarkTheme.current; val accent = rememberLook(cover)?.accent(dark) ?: MaterialTheme.colorScheme.primary
     val similar by produceState<List<BookInfo>?>(null, info.key, shown == Part.SIMILAR) { if (shown == Part.SIMILAR && value == null) value = attempt { app.find.search(info.author ?: info.genre ?: info.title) }.getOrDefault(emptyList()).filter { it.key != info.key } }
+    val list = rememberLazyListState()
     Backdrop(cover)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 66.dp, bottom = dockRoom())) {
+    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 66.dp, bottom = dockRoom())) {
         item {
             Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.Bottom) {
                 BookCover(info, cover, Modifier.width(148.dp), lift = 18.dp); Spacer(Modifier.width(20.dp))
@@ -128,6 +130,7 @@ fun BookScreen(given: BookInfo, onBack: () -> Unit) {
             }
         }
     }
+    TopVeil(list.canScrollBackward)
     Row(Modifier.statusBarsPadding().padding(18.dp, 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { RoundButton(BackIcon, "Back", fill = Color.Black.copy(alpha = if (dark) 0.35f else 0.12f), onClick = onBack); RoundButton(Icons.Rounded.MoreHoriz, "More", fill = Color.Black.copy(alpha = if (dark) 0.35f else 0.12f)) { more = true } }
     choosing?.let { CopiesSheet(info, it) { choosing = null } }
     if (more) GlassSheet({ more = false }) { close ->

@@ -65,6 +65,7 @@ class ScreensTest : Pages() {
         fill(); show(); tap("Settings")
         fun away() { compose.onNode(isDialog()).performTouchInput { down(androidx.compose.ui.geometry.Offset(width / 2f, 60f)); up() }; settle(30) }
         press("Google Books key"); settle(20); compose.onNodeWithContentDescription("Paste your key").performTextInput("made-up"); settle(); shot("settings-google", true); away()
+        press("OpenRouter"); settle(20); compose.onNodeWithContentDescription("Paste your key").assertExists(); away()
         press("TorBox"); settle(20); away(); press("Speed for new audiobooks"); settle(20); away()
         run { container.prefs.update { it.copy(googleKey = "made-up", torBox = "made-up") } }; settle()
         press("Google Books key"); settle(20); away(); press("TorBox"); settle(20); compose.onNodeWithText("You're signed in", substring = true).assertExists()

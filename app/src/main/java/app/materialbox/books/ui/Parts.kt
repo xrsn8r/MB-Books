@@ -3,6 +3,7 @@ package app.materialbox.books.ui
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -51,6 +55,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -127,6 +132,13 @@ fun GlassCard(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(3
 
 @Composable
 fun CardLine(inset: Dp = 18.dp) = HorizontalDivider(Modifier.padding(horizontal = inset), color = ink.copy(alpha = 0.09f))
+
+/** Keeps what scrolls away under the status bar and the buttons there out of their way. */
+@Composable
+fun TopVeil(shown: Boolean) {
+    val page = MaterialTheme.colorScheme.background; val seen by animateFloatAsState(if (shown) 1f else 0f, label = "veil")
+    Box(Modifier.fillMaxWidth().height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 92.dp).graphicsLayer { alpha = seen }.background(Brush.verticalGradient(0f to page, 0.72f to page.copy(alpha = 0.92f), 1f to Color.Transparent)))
+}
 
 val ButtonHeight = 52.dp
 

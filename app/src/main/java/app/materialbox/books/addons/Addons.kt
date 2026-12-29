@@ -47,8 +47,8 @@ data class Repository(val url: String, val name: String)
 data class AddonBook(val books: List<Installed> = emptyList(), val repos: List<Repository> = emptyList())
 
 /** A setting an addon asks for. */
-data class AddonSetting(val id: String, val label: String, val kind: Kind, val default: String, val hint: String?, val options: List<Pair<String, String>>) {
-    enum class Kind { TEXT, SECRET, SWITCH, CHOICE }
+data class AddonSetting(val id: String, val label: String, val kind: Kind, val default: String, val hint: String?, val options: List<Pair<String, String>>, val about: String? = null) {
+    enum class Kind { TEXT, SECRET, SWITCH, CHOICE, /** Only something to read. */ NOTE, /** Something this app can't do. */ OTHER }
 }
 
 /** Something an addon found. [raw] goes back to it unchanged when you choose this one. */
@@ -114,9 +114,9 @@ class Addons(private val dir: File, private val http: OkHttpClient) {
 
     suspend fun settings(id: String): List<AddonSetting> = (ask(id, "getSettings") as? JsonArray).orEmpty().mapNotNull { e ->
         val o = e as? JsonObject ?: return@mapNotNull null
-        val kind = when (o.text("type")) { "password" -> AddonSetting.Kind.SECRET; "toggle", "switch", "boolean" -> AddonSetting.Kind.SWITCH; "select" -> AddonSetting.Kind.CHOICE; else -> AddonSetting.Kind.TEXT }
+        val kind = when (o.text("type")) { "password" -> AddonSetting.Kind.SECRET; "toggle", "switch", "boolean" -> AddonSetting.Kind.SWITCH; "select" -> AddonSetting.Kind.CHOICE; "text", "number", null -> AddonSetting.Kind.TEXT; "label" -> AddonSetting.Kind.NOTE; else -> AddonSetting.Kind.OTHER }
         val options = (o["options"] as? JsonArray).orEmpty().mapNotNull { x -> (x as? JsonObject)?.let { (it.text("value") ?: return@mapNotNull null) to (it.text("label") ?: it.text("value")!!) } ?: (x as? JsonPrimitive)?.contentOrNull?.let { it to it } }
-        AddonSetting(o.text("id") ?: return@mapNotNull null, o.text("label") ?: o.text("id")!!, kind, o.text("defaultValue").orEmpty(), o.text("placeholder"), options)
+        AddonSetting(o.text("id") ?: return@mapNotNull null, o.text("label") ?: o.text("id")!!, kind, o.text("defaultValue").orEmpty(), o.text("placeholder"), options, o.text("subtitle") ?: o.text("description"))
     }
     fun setting(id: String, setting: AddonSetting): String = memory(id).get("s:${setting.id}")?.let { runCatching { AppJson.parseToJsonElement(it) as JsonPrimitive }.getOrNull()?.contentOrNull } ?: setting.default
     suspend fun set(id: String, setting: AddonSetting, value: String) = withContext(Dispatchers.IO) { memory(id).set("s:${setting.id}", JsonPrimitive(value).toString()) }

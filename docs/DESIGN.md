@@ -12,3 +12,5 @@
 - **Sideways,** the cover stands next to the words instead of above them.
 - **Quiet when it can be.** The wave only moves while something plays and the page is open. With power saving on, glass doesn't blur.
 - **What sheets blur is always marked.** `sheetBackdrop(always = true)`: marked only when a sheet opens, the page is drawn into itself for one frame and Android ends the app. `ScreensTest` draws every frame of a sheet opening, with Android's own drawing code.
+- **Suggestions are pages too.** They come after your own books in the same carousel, with the same cover, and a reason where your progress would be. Wanting to read one keeps its page in front while it becomes yours. The row underneath shows only suggestions: your other books are a swipe away.
+- **An addon's settings are never guessed at.** A note is shown as a note, and a kind the app doesn't know says so. Only real fields get a field.

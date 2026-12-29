@@ -81,6 +81,11 @@ fun SettingsScreen(room: Dp) {
             Line("TorBox", if (p.torBox != null) "Signed in" else "Fetches what some addons find", onClick = { asked = "torbox" }, end = more); CardLine()
             Line("Only download on Wi-Fi", null) { Toggle(p.wifiOnly, "Only download on Wi-Fi") { on -> app.change { it.copy(wifiOnly = on) } } }
         }
+        group("Recommendations") {
+            Line("OpenRouter", if (p.aiKey == null) "Books suggested for you, by an AI model you choose" else p.aiModel?.let { "${it.name} · ${it.priceLabel}" } ?: "Choose a model to get started", onClick = { asked = "ai" }, end = more)
+            if (p.aiKey != null) { CardLine(); Line("What you like", p.likes.ifBlank { "Say it in your own words, besides what's in your library" }, onClick = { asked = "likes" }, end = more); CardLine()
+                Line("Refresh by itself", "At most once a day, when your library has changed") { Toggle(p.aiAuto, "Refresh by itself") { on -> app.change { it.copy(aiAuto = on) } } } }
+        }
         group("Reading and listening") {
             Line("Pages", "${p.reading.paper.title} · ${p.reading.font.title} · ${if (p.reading.scroll) "scrolling" else "turning pages"}", onClick = { asked = "pages" }, end = more); CardLine()
             Line("Speed for new audiobooks", speedText(p.speed), onClick = { asked = "speed" }, end = more)
@@ -100,6 +105,8 @@ fun SettingsScreen(room: Dp) {
     when (asked) {
         "google" -> GoogleSheet(p.googleKey) { asked = null }
         "torbox" -> TorBoxSheet(p.torBox != null) { asked = null }
+        "ai" -> OpenRouterSheet(p) { asked = null }
+        "likes" -> LikesSheet(p.likes) { asked = null }
         "pages" -> GlassSheet({ asked = null }) { SheetTitle("Pages"); PageSettings(p.reading) { change -> app.change { it.copy(reading = change(it.reading)) } } }
         "speed" -> SpeedSheet(p.speed, { asked = null }) { s -> app.change { it.copy(speed = s) } }
     }
@@ -107,12 +114,12 @@ fun SettingsScreen(room: Dp) {
 
 private fun LazyListScope.group(title: String, content: @Composable ColumnScope.() -> Unit) = item { SmallHeading(title, Modifier.padding(top = 24.dp, bottom = 10.dp)); GlassCard(Modifier.padding(horizontal = 18.dp), content = content) }
 
-/** A field on glass, with a button in it. */
+/** A field on glass, with a button in it unless [button] is null. */
 @Composable
-fun GlassField(value: String, onValue: (String) -> Unit, hint: String, button: String, secret: Boolean = false, busy: Boolean = false, onDone: () -> Unit) = Row(Modifier.padding(horizontal = 18.dp).fillMaxWidth().clip(CircleShape).background(veil).padding(start = 22.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+fun GlassField(value: String, onValue: (String) -> Unit, hint: String, button: String?, secret: Boolean = false, busy: Boolean = false, onDone: () -> Unit) = Row(Modifier.padding(horizontal = 18.dp).fillMaxWidth().clip(CircleShape).background(veil).padding(start = 22.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
     BasicTextField(value, onValue, Modifier.weight(1f).semantics { contentDescription = hint }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = ink), cursorBrush = SolidColor(ink), visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false), keyboardActions = KeyboardActions(onDone = { if (value.isNotBlank() && !busy) onDone() })) { field -> Box { if (value.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = quiet, maxLines = 1); field() } }
-    Spacer(Modifier.width(8.dp)); if (busy) Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), color = ink) } else PillButton(button, null, bright = true, enabled = value.isNotBlank(), onClick = onDone)
+    Spacer(Modifier.width(8.dp)); if (busy) Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), color = ink) } else if (button == null) Spacer(Modifier.size(1.dp, ButtonHeight)) else PillButton(button, null, bright = true, enabled = value.isNotBlank(), onClick = onDone)
 }
 
 @Composable
@@ -125,26 +132,4 @@ private fun GoogleSheet(key: String?, onClose: () -> Unit) = GlassSheet(onClose)
     if (key == null) GlassField(typed, { typed = it; problem = null }, "Paste your key", "Save", secret = true, busy = busy) { busy = true; scope.launch { attempt { app.find.check(typed.trim()) }.onSuccess { app.change { it.copy(googleKey = typed.trim()) }; close() }.onFailure { problem = it.message }; busy = false } }
     problem?.let { Text(it, Modifier.padding(28.dp, 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
     Row(Modifier.padding(18.dp, 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { PillButton("Get a key", null) { links.openUri("https://console.cloud.google.com/apis/library/books.googleapis.com") }; if (key != null) PillButton("Remove key", null) { app.change { it.copy(googleKey = null) }; close() } }
-}
-
-@Composable
-private fun TorBoxSheet(signedIn: Boolean, onClose: () -> Unit) = GlassSheet(onClose) { close ->
-    val app = LocalAppContainer.current; val links = LocalUriHandler.current; var again by remember { mutableIntStateOf(0) }
-    SheetTitle("TorBox")
-    if (signedIn) { Text("You're signed in. Addons that need it can fetch copies through your account.", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyLarge, color = quiet); Box(Modifier.padding(18.dp)) { PillButton("Sign out", null) { app.change { it.copy(torBox = null) }; close() } }; return@GlassSheet }
-    var code by remember { mutableStateOf<TorBox.SignIn?>(null) }; var problem by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(again) {
-        code = null; problem = null
-        attempt {
-            val s = app.torBox.startSignIn(); code = s; val end = System.currentTimeMillis() + s.forSeconds * 1000
-            while (System.currentTimeMillis() < end) { delay(s.everySeconds * 1000); app.torBox.finishSignIn(s)?.let { t -> app.change { it.copy(torBox = t) }; close(); return@LaunchedEffect } }
-            error("The code has expired")
-        }.onFailure { problem = it.message; code = null }
-    }
-    val c = code
-    Column(Modifier.fillMaxWidth().padding(24.dp, 4.dp, 24.dp, 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (problem != null) { Text(problem!!, style = MaterialTheme.typography.bodyLarge, color = quiet, textAlign = TextAlign.Center); PillButton("Try again", null, bright = true) { again++ } }
-        else if (c == null) CircularProgressIndicator(color = ink)
-        else { Text(c.code, style = MaterialTheme.typography.displaySmall.copy(letterSpacing = 4.sp), color = ink); Text("Open TorBox and allow this code. This page closes by itself.", style = MaterialTheme.typography.bodyLarge, color = quiet, textAlign = TextAlign.Center); PillButton("Open TorBox", null, bright = true) { links.openUri(c.page) } }
-    }
 }

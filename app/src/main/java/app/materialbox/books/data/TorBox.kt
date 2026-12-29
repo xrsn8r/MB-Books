@@ -64,7 +64,7 @@ class TorBox(private val http: OkHttpClient, private val base: String = "https:/
     suspend fun link(download: Long, file: Long): String = (call(url("torrents/requestdl") { addQueryParameter("token", token() ?: throw signedOut()); addQueryParameter("torrent_id", "$download"); addQueryParameter("file_id", "$file") }) as? JsonPrimitive)?.contentOrNull
         ?: throw TorBoxException("TorBox didn't give a link to this file")
 
-    private fun signedOut() = TorBoxException("This copy needs TorBox. Sign in to it in Settings first.")
+    private fun signedOut() = TorBoxException("This copy needs TorBox. Sign in to it under Settings → Addons first.")
     private fun url(path: String, block: HttpUrl.Builder.() -> Unit = {}) = "$base/$path".toHttpUrl().newBuilder().apply(block).build()
 
     private suspend fun call(url: HttpUrl, body: RequestBody? = null, auth: Boolean = false): JsonElement = runInterruptible(Dispatchers.IO) {

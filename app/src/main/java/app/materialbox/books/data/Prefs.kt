@@ -1,6 +1,7 @@
 package app.materialbox.books.data
 
 import app.materialbox.books.details.Source
+import app.materialbox.books.ai.AiModel
 import kotlinx.serialization.Serializable
 
 @Serializable enum class ThemeMode(val title: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
@@ -16,4 +17,5 @@ data class Reading(val paper: Paper = Paper.BLACK, val size: Int = 19, val font:
 data class Prefs(
     val theme: ThemeMode = ThemeMode.DARK, val pureBlack: Boolean = true, val googleKey: String? = null, val sources: List<Source> = Source.entries,
     val torBox: String? = null, val wifiOnly: Boolean = true, val reading: Reading = Reading(), val speed: Float = 1f,
+    /** For recommendations: an OpenRouter key and a model there. */ val aiKey: String? = null, val aiModel: AiModel? = null, /** What you like, in your own words. */ val likes: String = "", val aiAuto: Boolean = true,
 )

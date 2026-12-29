@@ -8,6 +8,8 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.provider.OpenableColumns
 import app.materialbox.books.addons.Addons
+import app.materialbox.books.ai.OpenRouter
+import app.materialbox.books.ai.Picks
 import app.materialbox.books.data.AudioProbe
 import app.materialbox.books.data.Book
 import app.materialbox.books.data.Fetching
@@ -37,7 +39,7 @@ open class BooksApp : Application() {
 }
 
 /** Everything that lives as long as the app does. */
-class AppContainer(app: Application, val details: Details? = null, torBoxBase: String = "https://api.torbox.app/v1/api") {
+class AppContainer(app: Application, val details: Details? = null, torBoxBase: String = "https://api.torbox.app/v1/api", aiBase: String = "https://openrouter.ai/api/v1") {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).build()
     private val dir: File = app.filesDir
@@ -47,6 +49,7 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     val addons = Addons(dir, http)
     val find = details ?: Details(http)
     val genres = Genres(dir, find)
+    val picks = Picks(dir, OpenRouter(http, aiBase), find, library, prefs, scope)
     val torBox = TorBox(http, torBoxBase) { prefs.value.value?.torBox }
     val fetching = Fetching(library, addons, torBox, http, AudioProbe(::look), scope, mayLoad = { prefs.value.value?.wifiOnly != true || !metered() }, onStart = { FetchingService.start(app) })
     val listening = Listening(app, library, scope) { it.speed ?: prefs.value.value?.speed ?: 1f }
@@ -54,7 +57,7 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
 
     init {
         scope.launch { prefs.get(); prefs.value.collect { p -> if (p != null) { find.key = p.googleKey; find.order = p.sources } } }
-        scope.launch { library.load(); addons.load() }
+        scope.launch { library.load(); addons.load(); picks.load() }
     }
 
     /** Books opened from another app. */

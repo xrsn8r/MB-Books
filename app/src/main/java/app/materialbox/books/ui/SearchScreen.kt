@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -148,13 +149,14 @@ private fun Found(b: BookInfo, onClick: () -> Unit) = Row(Modifier.fillMaxWidth(
 fun ShelfScreen(title: String, load: suspend () -> List<BookInfo>, onBack: () -> Unit) {
     val go = LocalGo.current; var again by remember { mutableIntStateOf(0) }
     val books by produceState<Result<List<BookInfo>>?>(null, again) { value = null; value = attempt { load() } }
-    val list = books?.getOrNull().orEmpty().distinctBy { it.key }
+    val grid = rememberLazyGridState(); val list = books?.getOrNull().orEmpty().distinctBy { it.key }
     Backdrop(list.firstOrNull()?.cover, strength = 0.7f, until = 0.4f)
-    LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp, WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 66.dp, 24.dp, dockRoom()), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize(), grid, contentPadding = PaddingValues(24.dp, WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 66.dp, 24.dp, dockRoom()), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) { Text(title, Modifier.padding(bottom = 14.dp), style = MaterialTheme.typography.headlineLarge, color = ink) }
         if (books == null) item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.padding(60.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = ink) } }
         else if (list.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Nothing("Nothing to show", books?.exceptionOrNull()?.message ?: "This list can't be loaded right now.", Modifier.padding(top = 40.dp)) { PillButton("Try again", null) { again++ } } }
         items(list, key = { it.key }) { b -> SmallBook(b, b.cover ?: b.square) { go.book(b) } }
     }
+    TopVeil(grid.canScrollBackward)
     RoundButton(BackIcon, "Back", Modifier.statusBarsPadding().padding(18.dp, 8.dp), onClick = onBack)
 }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -67,11 +68,11 @@ fun AddonsScreen(onBack: () -> Unit) {
     val app = LocalAppContainer.current; val go = LocalGo.current; val scope = rememberCoroutineScope()
     val state by app.addons.state.collectAsLive(); val prefs by app.prefs.value.collectAsLive(); val books = state?.books.orEmpty(); val sources = prefs?.sources.orEmpty()
     var link by rememberSaveable { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }; var problem by remember { mutableStateOf<String?>(null) }
-    var found by remember { mutableStateOf<Pair<Repository, List<Listed>>?>(null) }; var setting by remember { mutableStateOf<Installed?>(null) }; var more by remember { mutableStateOf(false) }
+    var found by remember { mutableStateOf<Pair<Repository, List<Listed>>?>(null) }; var setting by remember { mutableStateOf<Installed?>(null) }; var more by remember { mutableStateOf(false) }; var torBox by remember { mutableStateOf(false) }; val list = rememberLazyListState()
     fun browse(url: String) { busy = true; problem = null; scope.launch { attempt { app.addons.browse(url) }.onSuccess { found = it; link = "" }.onFailure { problem = it.message ?: "That link doesn't work" }; busy = false } }
     val lit by app.library.books.collectAsLive(); val dark = LocalDarkTheme.current; val accent = rememberLook(lit?.maxByOrNull { it.opened }?.cover)?.accent(dark) ?: MaterialTheme.colorScheme.primary
     Backdrop(lit?.maxByOrNull { it.opened }?.cover, strength = 0.65f, until = 0.4f)
-    LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 66.dp, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize().imePadding(), list, contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 66.dp, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp)) {
         item {
             PageTitle("Addons"); Spacer(Modifier.height(16.dp))
             GlassField(link, { link = it; problem = null }, "Paste a repository link", "Add", busy = busy) { browse(link) }
@@ -82,6 +83,14 @@ fun AddonsScreen(onBack: () -> Unit) {
             SmallHeading("Repositories", Modifier.padding(top = 10.dp, bottom = 10.dp))
             GlassCard(Modifier.padding(horizontal = 18.dp)) { repos.forEachIndexed { i, r -> if (i > 0) CardLine(); Line(r.name, "See what's in it", onClick = { browse(r.url) }) { RoundButton(Icons.Rounded.Close, "Forget ${r.name}", size = 44.dp, fill = Color.Transparent, tint = quiet) { scope.launch { app.addons.forgetRepo(r.url) } } } } }
         }
+        val needs = books.count { it.addon.needsDebrid }; val signedIn = prefs?.torBox != null
+        if (needs > 0) item {
+            GlassCard(Modifier.padding(horizontal = 18.dp).padding(top = 22.dp)) {
+                Line("TorBox", if (signedIn) "Connected to every addon that needs it" else if (needs == 1) "One of your addons needs it. Sign in here." else "$needs of your addons need it. Sign in once for all of them.", onClick = { torBox = true }) {
+                    Spacer(Modifier.width(12.dp)); if (signedIn) Icon(Icons.Rounded.Check, "Connected", tint = accent) else PillButton("Sign in", null, bright = true) { torBox = true }
+                }
+            }
+        }
         if (books.isNotEmpty()) item {
             SmallHeading("On, best first", Modifier.padding(top = 22.dp, bottom = 10.dp))
             GlassCard(Modifier.padding(horizontal = 18.dp)) {
@@ -90,7 +99,7 @@ fun AddonsScreen(onBack: () -> Unit) {
                     Column { if (books.first().addon.id != id) CardLine()
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(46.dp).background(veil, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) { Icon(if (a.addon.audio && !a.addon.books) ListenIcon else ReadIcon, null, Modifier.size(23.dp), tint = ink) }
-                            Column(Modifier.weight(1f).padding(start = 14.dp, end = 4.dp)) { Text(a.addon.name, style = MaterialTheme.typography.titleMedium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(kinds(a.addon), style = MaterialTheme.typography.bodyMedium, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            Column(Modifier.weight(1f).padding(start = 14.dp, end = 4.dp)) { Text(a.addon.name, style = MaterialTheme.typography.titleMedium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(kinds(a.addon, signedIn), style = MaterialTheme.typography.bodyMedium, color = quiet, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                             RoundButton(Icons.Rounded.Settings, "Settings of ${a.addon.name}", size = 44.dp, fill = Color.Transparent, tint = quiet) { setting = a }
                             Toggle(a.on, a.addon.name) { on -> scope.launch { app.addons.switch(id, on) } }
                             Icon(Icons.Rounded.DragIndicator, "Move ${a.addon.name}", handle.size(40.dp, 48.dp).padding(9.dp), tint = quiet)
@@ -111,13 +120,15 @@ fun AddonsScreen(onBack: () -> Unit) {
             }
         }
     }
+    TopVeil(list.canScrollBackward)
     Row(Modifier.statusBarsPadding().padding(18.dp, 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { RoundButton(BackIcon, "Back", onClick = onBack); if (books.isNotEmpty()) RoundButton(Icons.Rounded.MoreHoriz, "More") { more = true } }
     if (more) GlassSheet({ more = false }) { close -> SheetTitle("Addons"); Line("Update all", "Gets the newest version of each addon", Modifier.padding(horizontal = 6.dp), { close(); go.say("Updating addons…") { val n = app.addons.updateAll(); if (n == 0) "All addons are up to date" else if (n == 1) "Updated one addon" else "Updated $n addons" } }); Spacer(Modifier.height(20.dp)) }
     found?.let { (repo, list) -> RepositorySheet(repo, list, books) { found = null } }
-    setting?.let { AddonSheet(it) { setting = null } }
+    if (torBox) TorBoxSheet(prefs?.torBox != null) { torBox = false }
+    setting?.let { AddonSheet(it, { setting = null; torBox = true }) { setting = null } }
 }
 
-private fun kinds(a: Listed) = listOfNotNull(if (a.books && a.audio) "Books and audiobooks" else if (a.audio) "Audiobooks" else "Books", if (a.needsDebrid) "needs TorBox" else null).joinToString(" · ")
+private fun kinds(a: Listed, signedIn: Boolean = false) = listOfNotNull(if (a.books && a.audio) "Books and audiobooks" else if (a.audio) "Audiobooks" else "Books", if (a.needsDebrid) (if (signedIn) "through TorBox" else "needs TorBox") else null).joinToString(" · ")
 
 @Composable
 private fun RepositorySheet(repo: Repository, list: List<Listed>, have: List<Installed>, onClose: () -> Unit) = GlassSheet(onClose, full = true) {
@@ -138,20 +149,27 @@ private fun RepositorySheet(repo: Repository, list: List<Listed>, have: List<Ins
 }
 
 @Composable
-private fun AddonSheet(a: Installed, onClose: () -> Unit) = GlassSheet(onClose) { close ->
-    val app = LocalAppContainer.current; val scope = rememberCoroutineScope()
+private fun AddonSheet(a: Installed, onTorBox: () -> Unit, onClose: () -> Unit) = GlassSheet(onClose) { close ->
+    val app = LocalAppContainer.current; val scope = rememberCoroutineScope(); val prefs by app.prefs.value.collectAsLive()
     val all by produceState<Result<List<AddonSetting>>?>(null) { value = attempt { app.addons.settings(a.addon.id) } }
     SheetTitle(a.addon.name)
     Column(Modifier.verticalScroll(rememberScrollState()).imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(listOf(a.addon.description, "Version ${a.addon.version}").filter { it.isNotBlank() }.joinToString("\n"), Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
+        if (a.addon.needsDebrid) GlassCard(Modifier.padding(horizontal = 18.dp)) {
+            val connected = prefs?.torBox != null
+            Line("TorBox", if (connected) "Connected. There's nothing to fill in." else "This addon needs it", onClick = if (connected) null else onTorBox) { if (connected) Icon(Icons.Rounded.Check, "Connected", tint = ink) else PillButton("Sign in", null, bright = true, onClick = onTorBox) }
+        }
         if (all == null) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally), color = ink)
         all?.getOrNull()?.forEach { s ->
             var value by remember { mutableStateOf(app.addons.setting(a.addon.id, s)) }; var kept by remember { mutableStateOf(value) }
             fun keep(v: String) { value = v; kept = v; scope.launch { app.addons.set(a.addon.id, s, v) } }
             when (s.kind) {
-                AddonSetting.Kind.SWITCH -> Line(s.label, s.hint, Modifier.padding(horizontal = 6.dp)) { Toggle(value == "true", s.label) { keep("$it") } }
+                AddonSetting.Kind.SWITCH -> Line(s.label, s.about, Modifier.padding(horizontal = 6.dp)) { Toggle(value == "true", s.label) { keep("$it") } }
+                // What it says about needing a service is already above.
+                AddonSetting.Kind.NOTE -> Text(if (a.addon.needsDebrid) s.about ?: return@forEach else listOfNotNull(s.label, s.about).joinToString("\n"), Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
+                AddonSetting.Kind.OTHER -> Line(s.label, "MB Books can't do this yet", Modifier.padding(horizontal = 6.dp))
                 AddonSetting.Kind.CHOICE -> { SmallHeading(s.label); Pills(s.options, value) { keep(it) } }
-                else -> { SmallHeading(s.label); GlassField(value, { value = it }, s.hint ?: s.label, if (value == kept && value.isNotEmpty()) "Saved" else "Save", secret = s.kind == AddonSetting.Kind.SECRET) { keep(value.trim()) } }
+                else -> { SmallHeading(s.label); GlassField(value, { value = it }, s.hint ?: s.label, if (value == kept && value.isNotEmpty()) "Saved" else "Save", secret = s.kind == AddonSetting.Kind.SECRET) { keep(value.trim()) }; s.about?.let { Text(it, Modifier.padding(horizontal = 28.dp), style = MaterialTheme.typography.bodySmall, color = quiet) } }
             }
         }
         Box(Modifier.padding(18.dp, 8.dp, 18.dp, 20.dp)) { PillButton("Remove addon", Icons.Rounded.Delete) { scope.launch { app.addons.remove(a.addon.id) }; close() } }
