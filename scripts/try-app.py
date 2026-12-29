@@ -105,7 +105,7 @@ with wave.open("dune.wav", "wb") as f: f.setnchannels(1); f.setsampwidth(2); f.s
 back(); back(); give("dune.wav", "audio/x-wav"); find("Listen", 20); tap("Listen"); time.sleep(4)
 if any("allow" in (n.get("resource-id") or "") for n in nodes()): adb("shell", "input", "keyevent", "BACK"); time.sleep(2)
 def buttons(when):
-    for name, inside in (("1×", "1.75×"), ("Sleep timer", "In 30 minutes"), ("Chapters", None), ("More for this audiobook", "Start over")): tap(name, inside, f"player-{when}-" + re.sub(r"\W+", "-", name.lower()), front=True); back(); find("Forward 30 seconds")
+    for name, inside in (("1×", "1.5×"), ("Sleep timer", "In 30 minutes"), ("Chapters", None), ("More for this audiobook", "Start over")): tap(name, inside, f"player-{when}-" + re.sub(r"\W+", "-", name.lower()), front=True); back(); find("Forward 30 seconds")
 buttons("playing"); tap("Pause"); adb("shell", "input", "keyevent", "HOME"); time.sleep(1); adb("shell", "am", "force-stop", APP); start = ""
 adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity"); time.sleep(5); start = pid()
 shot("started-again"); tap("dune"); find("Forward 30 seconds"); buttons("not-playing")
