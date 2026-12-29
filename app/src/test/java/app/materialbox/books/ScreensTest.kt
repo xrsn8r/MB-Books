@@ -1,6 +1,7 @@
 package app.materialbox.books
 
 import android.app.Application
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -55,5 +56,14 @@ class ScreensTest : Pages() {
         run { val (repo, all) = container.addons.browse("$home/repo.json"); all.forEach { container.addons.install(repo.url, it) } }
         compose.onAllNodes(isRoot()).onLast().performTouchInput { down(androidx.compose.ui.geometry.Offset(width / 2f, 60f)); up() }; settle(30)
         compose.onNodeWithText("On, best first").assertExists(); shot("addons"); tap("Settings of My server"); until("settings") { compose.onAllNodesWithText("Large files too").fetchSemanticsNodes().isNotEmpty() }; settle(20); shot("addon-settings", true)
+    }
+
+    @Test fun everySheetInSettingsOpens() {
+        fill(); show(); tap("Settings")
+        fun away() { compose.onNode(isDialog()).performTouchInput { down(androidx.compose.ui.geometry.Offset(width / 2f, 60f)); up() }; settle(30) }
+        press("Google Books key"); settle(20); compose.onNodeWithContentDescription("Paste your key").performTextInput("made-up"); settle(); shot("settings-google", true); away()
+        press("TorBox"); settle(20); away(); press("Speed for new audiobooks"); settle(20); away()
+        run { container.prefs.update { it.copy(googleKey = "made-up", torBox = "made-up") } }; settle()
+        press("Google Books key"); settle(20); away(); press("TorBox"); settle(20); compose.onNodeWithText("You're signed in", substring = true).assertExists()
     }
 }

@@ -94,7 +94,7 @@ fun SettingsScreen(room: Dp) {
             Line(if (s is UpdateState.Available) "Version ${s.update.version} is ready" else "Version ${BuildConfig.VERSION_NAME}", when (s) { is UpdateState.Checking -> "Looking…"; is UpdateState.UpToDate -> "This is the newest one"; is UpdateState.Available -> "Tap to install it"; is UpdateState.Downloading -> "Downloading ${percent(s.progress)}"; is UpdateState.Installing -> "Installing…"; is UpdateState.NeedsPermission -> "Allow installing, then come back"; is UpdateState.Failed -> s.message; else -> "Tap to look for a newer one" },
                 onClick = { if (s is UpdateState.Available) app.updates.install(s.update) else app.updates.check() }, end = {}); CardLine()
             val links = LocalUriHandler.current
-            Line("Thanks to", "Google Books, Apple Books and Open Library for book details, and Literata for the reading font", onClick = { links.openUri("https://github.com/xrsn8r/MaterialBox-Books") }, end = more)
+            Line("Thanks to", "Google Books, Apple Books and Open Library for book details, and Literata for the reading font", onClick = { links.openUri("https://github.com/xrsn8r/MB-Books") }, end = more)
         }
     }
     when (asked) {
