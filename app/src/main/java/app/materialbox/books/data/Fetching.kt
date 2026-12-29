@@ -28,7 +28,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /** A copy that's on its way to the phone. [part] is null while its size isn't known, [problem] says why it stopped. */
-data class Fetch(val book: String, val title: String, val audio: Boolean, val part: Float?, val problem: String? = null, val step: String = "Downloading")
+data class Fetch(val book: String, val title: String, val audio: Boolean, val part: Float?, val problem: String? = null, val step: String = "Downloading", /** When the copy turned out to be several books: they wait until you've chosen. */ val volumes: List<Volume> = emptyList()) {
+    val busy get() = problem == null && volumes.isEmpty()
+}
 
 /** How long an audio file plays, and its name for itself. */
 fun interface AudioProbe { fun look(file: File): Pair<Long, String?>? }
@@ -45,15 +47,39 @@ class Fetching(
     private val now = MutableStateFlow<Map<String, Fetch>>(emptyMap())
     /** By [key]. */
     val state: StateFlow<Map<String, Fetch>> = now
-    private val jobs = ConcurrentHashMap<String, Job>(); private val copies = ConcurrentHashMap<String, Pair<Book, Copy>>()
+    private val jobs = ConcurrentHashMap<String, Job>(); private val again = ConcurrentHashMap<String, () -> Unit>()
+    private class Collection(val download: Long, val book: Book, val copy: Copy); private val collections = ConcurrentHashMap<String, Collection>()
     private val turn = Semaphore(2)
 
     fun key(book: String, audio: Boolean) = "$book ${if (audio) "audio" else "text"}"
 
     fun get(book: Book, copy: Copy) {
         val key = key(book.id, copy.audio)
+        start(book, copy, { get(book, copy) }) {
+            val found = addons.resolve(copy)
+            found.files.ifEmpty {
+                val (id, files) = torBox(found.debrid, copy.audio, key); val volumes = Volumes.split(files, copy.audio, book.info.author)
+                if (volumes.size > 1) { collections[key] = Collection(id, book, copy); throw Several(volumes) }
+                links(id, if (copy.audio) files else files.sortedByDescending { it.size }.take(1))
+            }
+        }
+    }
+
+    /** Gets [chosen] from a copy with several books, each as a book of its own. The one you looked for stays the one it was. */
+    suspend fun choose(key: String, chosen: List<Volume>, find: suspend (title: String, author: String?) -> app.materialbox.books.details.BookInfo?) {
+        val c = collections.remove(key) ?: return; val all = now.value[key]?.volumes.orEmpty(); now.update { it - key }
+        val mine = Volumes.wanted(all, c.book.info.title)?.takeIf { it in chosen } ?: chosen.singleOrNull()
+        for (v in chosen) {
+            val book = if (v === mine) c.book else library.add(attempt { find(v.title, c.book.info.author) }.getOrNull() ?: app.materialbox.books.details.BookInfo(v.title, c.book.info.author))
+            one(book, c, v)
+        }
+    }
+    private fun one(book: Book, c: Collection, v: Volume) { start(book, c.copy, { one(book, c, v) }) { links(c.download, v.files) } }
+
+    private fun start(book: Book, copy: Copy, retry: () -> Unit, parts: suspend () -> List<RemotePart>) {
+        val key = key(book.id, copy.audio)
         val before = jobs[key]; if (before?.isActive == true) return
-        copies[key] = book to copy
+        again[key] = retry; collections -= key
         show(key, Fetch(book.id, book.info.title, copy.audio, null, step = "Waiting"))
         jobs[key] = scope.launch {
             // One that was stopped may still be letting go of the same folder.
@@ -64,8 +90,7 @@ class Fetching(
                 turn.withPermit {
                     show(key) { it.copy(step = "Finding the file") }
                     withContext(Dispatchers.IO) { work.deleteRecursively(); work.mkdirs() }
-                    val found = addons.resolve(copy)
-                    val parts = found.files.ifEmpty { torBox(found.debrid, copy.audio, key) }
+                    val parts = parts()
                     show(key) { it.copy(step = "Downloading") }
                     val files = parts.mapIndexed { i, p -> val f = File(work, "%04d".format(i)); load(p, f) { done -> show(key) { it.copy(part = done?.let { d -> (i + d) / parts.size }) } }; f to p.title }
                     show(key) { it.copy(step = "Opening", part = null) }
@@ -74,13 +99,13 @@ class Fetching(
             } } finally { withContext(NonCancellable + Dispatchers.IO) { work.deleteRecursively() } }
             // Before it's told, so "Try again" can start at once.
             coroutineContext[Job]?.let { jobs.remove(key, it) }
-            done.onSuccess { copies -= key; now.update { it - key } }.onFailure { e -> show(key) { it.copy(problem = e.message ?: "This copy couldn't be downloaded", part = null) } }
+            done.onSuccess { again -= key; now.update { it - key } }.onFailure { e -> if (e is Several) show(key) { it.copy(volumes = e.volumes, part = null) } else show(key) { it.copy(problem = e.message ?: "This copy couldn't be downloaded", part = null) } }
         }
         onStart()
     }
 
-    fun again(key: String) { copies[key]?.let { (b, c) -> get(b, c) } ?: forget(key) }
-    fun forget(key: String) { jobs[key]?.cancel(); copies -= key; now.update { it - key } }
+    fun again(key: String) { again[key]?.invoke() ?: forget(key) }
+    fun forget(key: String) { jobs[key]?.cancel(); again -= key; collections -= key; now.update { it - key } }
 
     /** Adds a book from a file you have. Its own title finds the rest. */
     suspend fun import(files: List<Pair<String, File>>, find: suspend (title: String, author: String?) -> app.materialbox.books.details.BookInfo?): Book {
@@ -98,16 +123,20 @@ class Fetching(
         audio(book.id, files.map { it.second to it.first.substringBeforeLast('.') }, "Your files", first.parentFile!!); return library.book(book.id)!!
     }
 
-    private suspend fun torBox(magnets: List<String>, audio: Boolean, key: String): List<RemotePart> {
+    private suspend fun torBox(magnets: List<String>, audio: Boolean, key: String): Pair<Long, List<TorBox.RemoteFile>> {
         var wrong: Throwable? = null
         for (m in magnets) attempt {
             val (id, files) = torBox.fetch(m) { p -> show(key) { it.copy(step = "TorBox is fetching it", part = p) } }
             val fit = files.filter { it.name.substringAfterLast('.').lowercase() in if (audio) SOUND else setOf("epub") }.sortedWith(compareBy(InOrder) { it.name })
             if (fit.isEmpty()) throw IOException(if (audio) "There's no audio in this copy" else "There's no EPUB in this copy")
-            return (if (audio) fit else fit.sortedByDescending { it.size }.take(1)).map { RemotePart(torBox.link(id, it.id), it.name, it.name.substringAfterLast('/').substringBeforeLast('.'), emptyMap()) }
+            return id to fit
         }.onFailure { wrong = it }
         throw wrong ?: IOException("There's nothing in this copy")
     }
+
+    private suspend fun links(id: Long, files: List<TorBox.RemoteFile>) = files.map { RemotePart(torBox.link(id, it.id), it.name, it.name.substringAfterLast('/').substringBeforeLast('.'), emptyMap()) }
+    /** Not a problem: it has to be asked first. */
+    private class Several(val volumes: List<Volume>) : Exception()
 
     /** Goes on where it stopped when the connection was lost. */
     private suspend fun load(from: RemotePart, to: File, progress: (Float?) -> Unit) {

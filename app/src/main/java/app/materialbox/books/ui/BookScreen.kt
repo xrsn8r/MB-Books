@@ -42,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -144,11 +145,14 @@ fun BookScreen(given: BookInfo, onBack: () -> Unit) {
 /** Reading or listening: how far you are, or how to get it. */
 @Composable
 private fun Way(info: BookInfo, audio: Boolean, icon: ImageVector, title: String, about: String?, book: Book?, onGet: () -> Unit, onOpen: () -> Unit) {
-    val app = LocalAppContainer.current; val f = rememberFetch(info.key, audio); val key = app.fetching.key(info.key, audio); val have = about != null
-    Row(Modifier.fillMaxWidth().clickable { if (f?.problem != null) app.fetching.again(key) else if (have) onOpen() else if (f == null) onGet() }.padding(20.dp, 17.dp), verticalAlignment = Alignment.CenterVertically) {
+    val app = LocalAppContainer.current; val f = rememberFetch(info.key, audio); val key = app.fetching.key(info.key, audio); val have = about != null; val several = f != null && f.volumes.isNotEmpty()
+    // Opens by itself, as you're looking at it anyway.
+    var picking by rememberSaveable { mutableStateOf(false) }; LaunchedEffect(several) { picking = several }
+    if (picking && several) VolumesSheet(info, f) { picking = false }
+    Row(Modifier.fillMaxWidth().clickable { if (f?.problem != null) app.fetching.again(key) else if (several) picking = true else if (have) onOpen() else if (f == null) onGet() }.padding(20.dp, 17.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(50.dp).background(if (have) ink else veil, CircleShape), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(24.dp), tint = if (have) paper else ink)
-            if (f != null && f.problem == null) { if (f.part == null) CircularProgressIndicator(Modifier.size(50.dp), color = ink, strokeWidth = 3.dp) else CircularProgressIndicator({ f.part }, Modifier.size(50.dp), color = ink, strokeWidth = 3.dp, trackColor = Color.Transparent) }
+            if (f != null && f.busy) { if (f.part == null) CircularProgressIndicator(Modifier.size(50.dp), color = ink, strokeWidth = 3.dp) else CircularProgressIndicator({ f.part }, Modifier.size(50.dp), color = ink, strokeWidth = 3.dp, trackColor = Color.Transparent) }
         }
         Column(Modifier.weight(1f).padding(horizontal = 15.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = ink)

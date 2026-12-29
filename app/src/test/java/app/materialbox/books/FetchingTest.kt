@@ -1,5 +1,7 @@
 package app.materialbox.books
 
+import app.materialbox.books.data.Volumes
+import app.materialbox.books.data.Volume
 import app.materialbox.books.addons.Addons
 import app.materialbox.books.addons.Copy
 import app.materialbox.books.data.AudioProbe
@@ -38,6 +40,7 @@ class FetchingTest {
     private val asked = java.util.Collections.synchronizedList(ArrayList<String>())
     @Volatile private var cutOnce = true
     @Volatile private var polls = 0
+    @Volatile private var series = false
     @Volatile private var busy = 2
     private val server: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         executor = java.util.concurrent.Executors.newCachedThreadPool()
@@ -51,6 +54,7 @@ class FetchingTest {
                 at == "/b.epub" -> epub; at == "/page" -> "<html>Log in".toByteArray()
                 at.endsWith(".mp3") -> mp3(at[1].digitToInt())
                 at == "/torrents/createtorrent" -> json("""{"torrent_id":7}""")
+                at == "/torrents/mylist" && series -> json("""{"id":7,"cached":true,"files":[{"id":4,"name":"Tide Books 1-2/Tide 2 - Low Water.m4b","size":900000000},{"id":2,"name":"Tide Books 1-2/Tide 1 - Night Ferry.m4b","size":900000000}]}""")
                 at == "/torrents/mylist" -> json("""{"id":7,"cached":${++polls > 0},"files":[{"id":1,"name":"B/Book 10.mp3","size":5},{"id":2,"name":"B/Book 9.mp3","size":5},{"id":3,"name":"B/read me.txt","size":5}]}""")
                 at == "/torrents/requestdl" -> json("\"$home/${if ("file_id=2" in x.requestURI.query) 4 else 5}.mp3\"")
                 else -> ByteArray(0)
@@ -116,6 +120,31 @@ class FetchingTest {
     @Test fun tidiesWhatWasLeftHalfway() = runBlocking {
         val at = library.folder("x", false); File("$at.old").mkdirs(); File("$at.old/book.epub").writeText("old"); File("$at.new").mkdirs(); library.tidy()
         assertEquals("old", File(at, "book.epub").readText()); assertEquals(listOf("text"), at.parentFile!!.list()!!.toList())
+    }
+
+    @Test fun aSeriesBecomesItsBooks() = runBlocking {
+        series = true; if (addons.load().books.isEmpty()) addons.browse(home).let { (r, a) -> addons.install(r.url, a.single()) }
+        val b = library.add(BookInfo("Night Ferry", "Ivy Lane")); val key = fetching.key(b.id, true); fetching.get(b, copy("magnet", true))
+        val all = withTimeout(20_000) { fetching.state.first { it[key]?.volumes?.isNotEmpty() == true } }.getValue(key).volumes
+        assertEquals(listOf("Night Ferry" to 1, "Low Water" to 2), all.map { it.title to it.number }); assertTrue(asked.none { "requestdl" in it })
+        fetching.choose(key, all) { _, _ -> null }; withTimeout(20_000) { fetching.state.first { it.isEmpty() } }
+        val books = library.load(); assertEquals(listOf("Night Ferry", "Low Water"), books.map { it.info.title }); assertEquals(b.id, books[0].id)
+        assertTrue(books.all { it.audio!!.parts.size == 1 && it.info.author == "Ivy Lane" })
+    }
+
+    @Test fun whichFilesAreBooks() {
+        fun of(vararg names: String, mb: Long = 500, audio: Boolean = true) = Volumes.split(names.mapIndexed { i, n -> TorBox.RemoteFile(i.toLong(), n, mb * 1_000_000) }, audio, "Ivy Lane").map { it.title + (it.number?.let { n -> " #$n" } ?: "") + " x${it.files.size}" }
+        val one = { n: Int -> listOf(" x$n") }
+        assertEquals(listOf("Night Ferry #1 x1", "Low Water #2 x1", "Far Shore #10 x1"), of("S/Tide 10 - Far Shore.m4b", "S/Tide 1 - Night Ferry.m4b", "S/Tide 2 - Low Water.m4b"))
+        assertEquals(listOf("Night Ferry #1 x2", "Low Water #2 x2"), of("S/Book 1 - Night Ferry/01.mp3", "S/Book 1 - Night Ferry/02.mp3", "S/Book 2 - Low Water/CD 1/01.mp3", "S/Book 2 - Low Water/CD 2/01.mp3", mb = 9))
+        assertEquals(listOf("Night Ferry #1 x1", "Low Water #2 x2"), of("S/01 Night Ferry (Unabridged).m4b", "S/02 Low Water Part 1.m4b", "S/02 Low Water Part 2.m4b"))
+        assertEquals(listOf("Night Ferry #1 x1", "Low Water #2 x1"), of("Ivy Lane - Night Ferry, Book 1.m4b", "Ivy Lane - Low Water, Book 2.m4b"))
+        assertEquals(listOf("Tide 1 #1 x1", "Tide 2 #2 x1"), of("S/Tide 1.m4b", "S/Tide 2.m4b")); assertEquals(listOf("Low Water x1", "Night Ferry x1"), of("Night Ferry.epub", "Low Water.epub", audio = false, mb = 1))
+        // All of these are one book.
+        assertEquals(one(3), of("B/01.m4b", "B/02.m4b", "B/03.m4b")); assertEquals(one(2), of("B/Night Ferry Part 1.m4b", "B/Night Ferry Part 2.m4b")); assertEquals(one(2), of("B/CD 1/a.mp3", "B/CD 2/a.mp3"))
+        assertEquals(one(2), of("B/1 The pier.mp3", "B/2 Fog.mp3", mb = 9)); assertEquals(one(2), of("B/Chapter 1.m4b", "B/Chapter 2.m4b", mb = 20)); assertEquals(one(2), of("B/Night Ferry 1.m4b", "B/Night Ferry 2.m4b", mb = 20)); assertEquals(one(1), of("a.m4b"))
+        fun v(t: String, n: Int?) = Volume(t, n, emptyList())
+        assertEquals(2, Volumes.wanted(listOf(v("Night Ferry", 1), v("Low Water", 2)), "Low Water: A Novel")!!.number); assertEquals(1, Volumes.wanted(listOf(v("Tide 1", 1), v("Tide 2", 2)), "Tide")!!.number); assertNull(Volumes.wanted(listOf(v("Night Ferry", 1), v("Low Water", 2)), "Kites"))
     }
 
     @Test fun languages() {

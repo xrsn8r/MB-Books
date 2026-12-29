@@ -149,14 +149,15 @@ fun HomeScreen(room: Dp) {
 /** Gets a book that isn't here, or says how far it is. */
 @Composable
 private fun GetButton(b: Book) {
-    val app = LocalAppContainer.current; val f = rememberFetch(b.id, false) ?: rememberFetch(b.id, true); var choosing by remember { mutableStateOf(false) }
-    PillButton(if (f == null) "Get book" else f.short(), if (f == null) Icons.Rounded.Download else null, bright = true) { if (f?.problem != null) app.fetching.again(app.fetching.key(b.id, f.audio)) else if (f == null) choosing = true }
+    val app = LocalAppContainer.current; val f = rememberFetch(b.id, false) ?: rememberFetch(b.id, true); var choosing by remember { mutableStateOf(false) }; var picking by remember { mutableStateOf(false) }
+    if (picking && f != null && f.volumes.isNotEmpty()) VolumesSheet(b.info, f) { picking = false }
+    PillButton(if (f == null) "Get book" else f.short(), if (f == null) Icons.Rounded.Download else null, bright = true) { if (f?.problem != null) app.fetching.again(app.fetching.key(b.id, f.audio)) else if (f?.volumes?.isNotEmpty() == true) picking = true else if (f == null) choosing = true }
     if (choosing) CopiesSheet(b.info, false) { choosing = false }
 }
 
 @Composable
 fun rememberFetch(id: String, audio: Boolean): Fetch? { val app = LocalAppContainer.current; val all by app.fetching.state.collectAsLive(); return all[app.fetching.key(id, audio)] }
-fun Fetch.short() = if (problem != null) "Try again" else part?.let { "$step ${percent(it)}" } ?: "$step…"
+fun Fetch.short() = if (problem != null) "Try again" else if (volumes.isNotEmpty()) "Choose from ${volumes.size} books" else part?.let { "$step ${percent(it)}" } ?: "$step…"
 
 /** Lets you pick books from the phone. [button] gets what opens the picker. */
 @Composable

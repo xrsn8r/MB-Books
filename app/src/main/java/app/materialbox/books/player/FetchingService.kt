@@ -34,7 +34,7 @@ class FetchingService : Service() {
         scope.launch {
             var said = 0L
             fetching.state.collect { all ->
-                val busy = all.values.filter { it.problem == null }
+                val busy = all.values.filter { it.busy }
                 if (busy.isEmpty()) return@collect stopSelf()
                 val now = System.currentTimeMillis()
                 if (now - said > 800) { said = now; manager.notify(ID, notification(this@FetchingService, busy)) }

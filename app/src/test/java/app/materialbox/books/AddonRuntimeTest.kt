@@ -88,6 +88,8 @@ class AddonRuntimeTest {
     @Test fun anEndlessAddonHoldsNobodyUp() = runBlocking {
         val script = "__cinderExport = { go() { for (;;) {} } }"; val began = System.nanoTime()
         try { runtime().call(script, memory, "go", patienceMs = 500); fail() } catch (e: AddonException) { assertTrue(e.message!!, "too long" in e.message!!) }
+        // Its thread needs a moment to end. One that went on would still be there after seconds.
+        val end = System.nanoTime() + 5_000_000_000; while (System.nanoTime() < end && Thread.getAllStackTraces().keys.any { it.name == "addon" }) Thread.sleep(20)
         assertTrue("It goes on in the background", Thread.getAllStackTraces().keys.none { it.name == "addon" })
         assertTrue((System.nanoTime() - began) / 1e9 < 10)
         assertEquals("fine", value("return 'fine'")!!.jsonPrimitive.content)

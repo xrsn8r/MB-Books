@@ -2,6 +2,7 @@ package app.materialbox.books.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
@@ -39,13 +41,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.materialbox.books.addons.Addons
 import app.materialbox.books.addons.Copy
 import app.materialbox.books.data.BestCopy
+import app.materialbox.books.data.Fetch
 import app.materialbox.books.data.Languages
+import app.materialbox.books.data.Volume
+import app.materialbox.books.data.Volumes
 import app.materialbox.books.details.BookInfo
 import kotlinx.coroutines.launch
 
@@ -105,4 +112,27 @@ private fun BestCard(c: Copy, onGet: () -> Unit) = Row(Modifier.padding(horizont
         Text(listOfNotNull(c.format?.uppercase(), c.tongue(), c.size, c.addonName).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = paper.copy(alpha = 0.65f), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
     Box(Modifier.size(50.dp).background(paper, CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Download, "Download the best match", tint = ink) }
+}
+
+/** The books in a copy that has several. */
+@Composable
+fun VolumesSheet(info: BookInfo, f: Fetch, onClose: () -> Unit) = GlassSheet(onClose, full = true) { close ->
+    val app = LocalAppContainer.current; val all = f.volumes
+    var chosen by remember(all) { mutableStateOf(setOfNotNull(Volumes.wanted(all, info.title))) }
+    fun get(v: List<Volume>) { app.scope.launch { app.fetching.choose(app.fetching.key(f.book, f.audio), v) { t, a -> app.find.find(t, a) } }; close() }
+    SheetTitle("${all.size} books in this copy")
+    Text("Only the ones you choose are downloaded.", Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
+    LazyColumn(Modifier.weight(1f, false)) {
+        items(all) { v ->
+            val on = v in chosen; val change = { chosen = if (on) chosen - v else chosen + v }
+            Line(v.title, listOfNotNull(v.number?.let { "Book $it" }, size(v.bytes), if (v.files.size > 1) "${v.files.size} files" else null).joinToString(" · "), Modifier.padding(horizontal = 6.dp).semantics { selected = on }, change) {
+                Box(Modifier.size(30.dp).background(if (on) ink else veil, CircleShape), contentAlignment = Alignment.Center) { if (on) Icon(Icons.Rounded.Check, "Chosen", Modifier.size(19.dp), tint = paper) }
+            }
+        }
+        if (f.audio) item { Line("It's one audiobook", "Keep all of it together", Modifier.padding(horizontal = 6.dp), { get(listOf(Volume(info.title, null, all.flatMap { it.files }))) }) }
+    }
+    Row(Modifier.padding(18.dp, 14.dp, 18.dp, 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (chosen.isNotEmpty()) PillButton(if (chosen.size == 1) "Get 1 book" else "Get ${chosen.size} books", Icons.Rounded.Download, bright = true) { get(all.filter { it in chosen }) }
+        PillButton(if (chosen.size == all.size) "Choose none" else "Choose all", null) { chosen = if (chosen.size == all.size) emptySet() else all.toSet() }
+    }
 }

@@ -1,5 +1,8 @@
 package app.materialbox.books
 
+import kotlinx.coroutines.launch
+import org.junit.Assert.assertTrue
+import app.materialbox.books.addons.Copy
 import app.materialbox.books.data.Language
 import app.materialbox.books.data.Languages
 import androidx.compose.ui.test.captureToImage
@@ -56,6 +59,25 @@ class ScreensTest : Pages() {
         tap("Home"); tap("More about Night Ferry"); press("Copies"); press("Find another copy"); until("copies") { compose.onAllNodesWithText("One copy hidden because of its language").fetchSemanticsNodes().isNotEmpty() }; settle()
         compose.onNodeWithText("Nachtfähre").assertDoesNotExist(); compose.onNodeWithText("EPUB · English", substring = true).assertExists(); shot("languages-copies", true)
         press("One copy hidden because of its language"); settle(); compose.onNodeWithText("Nachtfähre").assertExists()
+    }
+
+    @Test fun aCopyWithSeveralBooks() {
+        fill(); run { container.prefs.update { it.copy(torBox = "made-up", wifiOnly = false) }; val (repo, all) = container.addons.browse(home + "/repo.json"); container.addons.install(repo.url, all.first()) }
+        show(); tap("More about Night Ferry")
+        run { container.fetching.get(book(), Copy("text", "My server", "1", "Tide, books 1 - 5", null, null, null, "m4b", null, true, kotlinx.serialization.json.JsonObject(emptyMap()))) }
+        until("asks ${container.fetching.state.value.values}") { compose.onAllNodesWithText("5 books in this copy").fetchSemanticsNodes().isNotEmpty() }; settle(20)
+        compose.onNodeWithText("Get 1 book").assertExists(); press("Low Water"); compose.onNodeWithText("Get 2 books").assertExists(); shot("volumes", true)
+        press("Get 2 books"); until("started") { container.library.books.value!!.any { it.info.title == "Low Water" } }
+        assertTrue(container.fetching.state.value.values.all { it.volumes.isEmpty() })
+    }
+
+    /** From a file manager, while the app is already running. */
+    @Test fun openingAFile() {
+        fill(); val uri = android.net.Uri.parse("content://files/tide"); val file = epub()
+        org.robolectric.Shadows.shadowOf(app.contentResolver).registerInputStreamSupplier(uri) { file.inputStream() }
+        show(); container.scope.launch { container.opened.emit(uri) }; val before = container.library.books.value!!.size
+        until("added") { container.library.books.value!!.size > before || container.library.books.value!!.any { it.text?.from == "Your files" } }
+        until("shown") { compose.onAllNodesWithText("Read").fetchSemanticsNodes().isNotEmpty() || compose.onAllNodesWithText("Keep reading").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun libraryAndSearch() {
