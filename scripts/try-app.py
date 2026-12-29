@@ -58,7 +58,7 @@ for row, inside in (("Speed for new audiobooks", "1.5×"), ("Pages", "Text size"
     tap(row, inside); back()
     if not any(n.get("text") == "Where copies of books come from" for n in nodes()): back()
     find("Where copies of books come from")
-tap("Addons", "Repositories"); back()
+tap("Addons"); back()
 tap("Library"); tap("Search")
 print("Every page opened")
 
