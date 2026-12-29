@@ -76,7 +76,7 @@ android {
     }
 
     // Code all my apps use, from MaterialBox's repository (materialbox/common/README.md).
-    for (part in listOf("core", "updates", "ui", "glass", "android")) sourceSets["main"].kotlin.directories.add("../materialbox/common/$part")
+    for (part in listOf("core", "updates", "ui", "glass", "pages", "android")) sourceSets["main"].kotlin.directories.add("../materialbox/common/$part")
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
@@ -96,7 +96,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.navigation.compose)
-    implementation(libs.androidx.datastore.preferences)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

@@ -38,7 +38,7 @@ class DetailsTest {
         details.key = "k"
         val all = details.search("night ferry"); val b = all.first()
         assertEquals(2, all.size)
-        assertEquals(BookInfo("Night Ferry", "Ivy Lane", 1998, "One.\n\nTwo bold", "https://b.example/c?zoom=2", "https://a.example/600x600bb.jpg", 4.5, 12, Source.GOOGLE, 210, "Fiction", "https://a.example/p.m4a"), b)
+        assertEquals(BookInfo("Night Ferry", "Ivy Lane", 1998, "One.\n\nTwo bold", "https://b.example/c?zoom=2", "https://a.example/600x600bb.jpg", 4.5, 12, Source.GOOGLE, 210, "Fiction"), b)
         assertEquals(b, details.find("Night Ferry (Unabridged)", "Ivy Lane")); assertNull(details.find("Night Ferry", "Somebody Else"))
     }
 

@@ -1,0 +1,120 @@
+package app.materialbox.books
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performClick
+import app.materialbox.books.data.AudioChapter
+import app.materialbox.books.data.AudioCopy
+import app.materialbox.books.data.AudioPart
+import app.materialbox.books.data.Paper
+import app.materialbox.books.data.ShelfKind
+import app.materialbox.books.data.TextCopy
+import app.materialbox.books.data.ThemeMode
+import app.materialbox.books.details.BookInfo
+import app.materialbox.books.details.Details
+import app.materialbox.books.details.Source
+import app.materialbox.books.player.Heard
+import app.materialbox.books.text.Epub
+import app.materialbox.books.ui.AppRoot
+import app.materialbox.books.ui.BooksTheme
+import app.materialbox.books.ui.LocalAppContainer
+import com.sun.net.httpserver.HttpServer
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.InetSocketAddress
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/** The app's own pages, with made-up books, addons and answers. MB_SHOTS keeps pictures of them; MB_ART has covers for those. */
+abstract class Pages {
+    @get:Rule val compose = createComposeRule()
+    protected val titles = listOf("Night Ferry", "Paper Boats", "The Glass Orchard", "Low Tide", "Small Weather", "A House of Salt", "The Lamplighter", "Kites", "Winter Garden", "Moth and Moon")
+    private val art = System.getenv("MB_ART")?.let { d -> File(d).listFiles { f -> f.extension == "jpg" }!!.sorted() }
+
+    private fun picture(n: Int): ByteArray = art?.let { it[n % it.size].readBytes() } ?: ByteArrayOutputStream().also { o ->
+        Bitmap.createBitmap(200, 296, Bitmap.Config.ARGB_8888).also { b -> Canvas(b).drawColor(android.graphics.Color.HSVToColor(floatArrayOf(n * 36f, 0.6f, 0.6f))) }.compress(Bitmap.CompressFormat.PNG, 90, o)
+    }.toByteArray()
+
+    protected val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+        createContext("/") { x ->
+            val at = x.requestURI.path
+            fun addon(id: String, name: String, kinds: String) = """{"id":"$id","name":"$name","description":"Finds made-up books.","version":"1","contentTypes":[$kinds],"scriptUrl":"/$id.js"}"""
+            val body: ByteArray = when {
+                at.startsWith("/b/id/") -> picture(at.removePrefix("/b/id/").substringBefore('-').toInt())
+                at == "/search.json" -> titles.mapIndexed { i, t -> """{"title":"$t","author_name":["Ivy Lane"],"first_publish_year":${1920 + i},"cover_i":$i,"ratings_average":3.9,"ratings_count":120}""" }.joinToString(",", """{"docs":[""", "]}").toByteArray()
+                at == "/repo.json" -> """{"name":"My shelves","extensions":[${addon("text", "My server", "\"ebook\"")},${addon("both", "Archive shelf", "\"ebook\",\"audiobook\"")}]}""".toByteArray()
+                at == "/text.js" -> """__cinderExport = { id: "text", getSettings() { return [{ id: "server", label: "Server address", type: "text" }, { id: "big", label: "Large files too", type: "toggle" }]; }, search(q) { return [{ id: "1", title: "Night Ferry", author: "Ivy Lane", format: "epub", size: "0.9 MB" }, { id: "2", title: "Night Ferry, annotated", author: "Ivy Lane", format: "epub", size: "3.1 MB" }, { id: "3", title: "Night Ferry", author: "Ivy Lane", format: "pdf", size: "41 MB" }]; }, getDiscoverSections() { return [{ id: "new", title: "New on my server" }]; }, getDiscoverItems() { return [{ id: "9", title: "Kites", author: "Ivy Lane" }]; } };""".toByteArray()
+                at == "/both.js" -> """__cinderExport = { id: "both", search(q) { throw new Error("Closed today"); } };""".toByteArray()
+                else -> "{}".toByteArray()
+            }
+            x.sendResponseHeaders(200, body.size.toLong()); x.responseBody.use { it.write(body) }
+        }
+        executor = java.util.concurrent.Executors.newCachedThreadPool(); start()
+    }
+    protected val home = "http://127.0.0.1:${server.address.port}"
+    protected val app get() = RuntimeEnvironment.getApplication()
+    protected val container by lazy { AppContainer(app, Details(OkHttpClient(), home, home, home, home)) }
+    protected val ferry = "night ferry/lane"
+
+    /** Its graphics have to be loaded on this thread first: from another one they stop everything. */
+    @Before fun graphics() { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.IntBuffer.allocate(1)) }
+    @After fun stop() { server.stop(0) }
+
+    protected fun settle(times: Int = 12) = repeat(times) { Thread.sleep(25); shadowOf(Looper.getMainLooper()).idle(); compose.waitForIdle() }
+    protected fun until(what: String, done: () -> Boolean) { val end = System.nanoTime() + 20_000_000_000; while (!done()) { settle(1); assertTrue(what, System.nanoTime() < end) } }
+    protected fun run(work: suspend () -> Unit) { var done = false; var wrong: Throwable? = null; container.scope.launch { try { work() } catch (e: Throwable) { wrong = e }; done = true }; val end = System.nanoTime() + 20_000_000_000; while (!done && System.nanoTime() < end) { Thread.sleep(5); shadowOf(Looper.getMainLooper()).idle() }; wrong?.let { throw it }; assertTrue(done) }
+    protected fun shot(name: String, sheet: Boolean = false) { val dir = System.getenv("MB_SHOTS") ?: return; settle(20); val b = (if (sheet) compose.onNode(isDialog()) else compose.onAllNodes(isRoot()).onFirst()).captureToImage().asAndroidBitmap(); File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+
+    protected val lines = listOf(
+        "There was music on the pier through the summer nights. In the blue light the passengers came and went like moths among the whispering and the lanterns.",
+        "At high tide in the afternoon I watched the children diving from the end of the jetty, or taking the sun on the hot planks, while two small boats cut the water of the bay and drew their white lines over it.",
+        "“You will miss it,” said the ticket man. He did not look up. “Everyone does, the first time.”",
+        "On Fridays the old bus became a second ferry. It carried people to and from the town between nine in the morning and long past midnight, and on Mondays someone swept out the sand.",
+    )
+    protected fun epub(): File {
+        val n = 5; val ids = (1..n)
+        return Books.zip("META-INF/container.xml" to Books.CONTAINER, "OEBPS/book.opf" to Books.opf(ids.joinToString("") { """<item id="c$it" href="$it.xhtml" media-type="application/xhtml+xml"/>""" } + """<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>""", ids.joinToString("") { """<itemref idref="c$it"/>""" }),
+            "OEBPS/toc.ncx" to "<ncx><navMap>" + ids.joinToString("") { """<navPoint id="n$it"><navLabel><text>$it</text></navLabel><content src="$it.xhtml"/></navPoint>""" } + "</navMap></ncx>",
+            *ids.map { c -> "OEBPS/$c.xhtml" to "<html><body><h1>$c</h1>" + (0 until 14).joinToString("") { "<p>${lines[it % 4]}</p>" } + "</body></html>" }.toTypedArray())
+    }
+
+    protected fun fill() = run {
+        container.prefs.get(); container.addons.load(); container.genres.state
+        val infos = titles.mapIndexed { i, t -> BookInfo(t, "Ivy Lane", 1920 + i, "Every night at eleven a small ferry leaves for an island that isn't on any map.\n\nOne summer, Alex buys a ticket.", "$home/b/id/$i-L.jpg", rating = 3.9, ratings = 120, rated = Source.GOOGLE, pages = 180, genre = "Fiction") }
+        val file = epub(); val text = Epub(file).read()
+        infos.take(8).forEachIndexed { i, info ->
+            val b = container.library.add(info)
+            if (i < 4) container.library.file(b.id, false, "book.epub").apply { parentFile!!.mkdirs(); file.copyTo(this, true) }
+            container.library.change(b.id) { x -> x.copy(shelf = listOf(ShelfKind.READING, ShelfKind.READING, ShelfKind.READING, ShelfKind.READING, ShelfKind.WANT, ShelfKind.WANT, ShelfKind.FINISHED, ShelfKind.WANT)[i], opened = if (i < 4) 100L - i else 0, added = 50L - i, readTo = if (i < 4) text.chapters[(3 - i).coerceAtLeast(0)].from + 1 - 1 else 0,
+                text = if (i < 4) TextCopy("book.epub", "My server", 900_000, text.chapters) else null,
+                audio = if (i % 3 == 0 && i < 4) AudioCopy(listOf(AudioPart("0", null, 12_000_000)), "Archive shelf", 210_000_000, List(5) { c -> AudioChapter("${c + 1}", c * 2_400_000L, (c + 1) * 2_400_000L) }) else null, heardToMs = if (i == 0) 5_404_000 else 0, listenedLast = i == 0) }
+        }
+    }
+    protected fun show(mode: ThemeMode = ThemeMode.DARK, black: Boolean = true) {
+        container.listening.pretend(Heard(), 0)
+        compose.setContent { CompositionLocalProvider(LocalAppContainer provides container) { BooksTheme(mode, black) { AppRoot() } } }; settle()
+    }
+    protected fun book(id: String = ferry) = container.library.books.value!!.single { it.id == id }
+    protected fun tap(label: String) { compose.onAllNodesWithContentDescription(label).onFirst().performClick(); settle() }
+    protected fun press(text: String) { compose.onAllNodesWithText(text).onFirst().performClick(); settle() }
+    protected fun player() { compose.onAllNodesWithText("Night Ferry").onLast().performClick(); settle(30) }
+    protected fun play() { container.listening.pretend(Heard(ferry, playing = true, speed = 1.25f), 5_404_000); settle() }
+}

@@ -1,0 +1,191 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
+package app.materialbox.books.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay30
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import app.materialbox.books.addons.Addons
+import app.materialbox.books.data.AppJson
+import app.materialbox.books.data.Book
+import app.materialbox.books.data.ShelfKind
+import app.materialbox.books.details.BookInfo
+import app.materialbox.books.details.Genre
+import app.materialbox.books.player.Heard
+import app.materialbox.common.LocalSheetBackdrop
+import app.materialbox.common.SheetBackdrop
+import app.materialbox.common.SlidingPage
+import app.materialbox.common.attempt
+import app.materialbox.common.rememberPageSlides
+import app.materialbox.common.sheetBackdrop
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+
+@Serializable internal data object HomeRoute
+@Serializable internal data object SearchRoute
+@Serializable internal data object LibraryRoute
+@Serializable internal data object SettingsRoute
+@Serializable internal data object AddonsRoute
+@Serializable internal data class BookRoute(val book: String)
+@Serializable internal data class ReadRoute(val id: String, val at: Int = -1)
+@Serializable internal data class GenreRoute(val genre: String)
+@Serializable internal data class ListRoute(val addon: String, val id: String, val title: String)
+
+/** Where pages can take you. */
+class Go(
+    val book: (BookInfo) -> Unit, val read: (id: String, at: Int?) -> Unit, val player: () -> Unit, val search: () -> Unit, val addons: () -> Unit, val genre: (Genre) -> Unit, val shelf: (Addons.Shelf) -> Unit,
+    /** Does something slow, and tells what came of it at the bottom of the screen. */ val say: (String, suspend () -> String) -> Unit,
+)
+val LocalGo = staticCompositionLocalOf<Go> { error("Go not provided") }
+
+private val tabs = listOf(DockItem("Home", Icons.Rounded.Home, Icons.Rounded.Home), DockItem("Search", Icons.Rounded.Search, Icons.Rounded.Search), DockItem("Library", ReadIcon, ReadIcon), DockItem("Settings", Icons.Rounded.Tune, Icons.Rounded.Tune))
+private val routes = listOf(HomeRoute, SearchRoute, LibraryRoute, SettingsRoute)
+private fun tabOf(e: NavBackStackEntry?) = routes.indexOfFirst { e?.destination?.hasRoute(it::class) == true }
+private fun hasDock(e: NavBackStackEntry?) = e?.destination?.let { !it.hasRoute<ReadRoute>() && !it.hasRoute<AddonsRoute>() } ?: true
+
+private val LocalDockRoom = staticCompositionLocalOf { 0.dp }
+/** How much of the bottom of a page is under the bar. */
+@Composable fun dockRoom() = LocalDockRoom.current + 14.dp
+
+@Composable
+fun AppRoot() {
+    val app = LocalAppContainer.current; val scope = rememberCoroutineScope(); val nav = rememberNavController(); val entry by nav.currentBackStackEntryAsState()
+    val books by app.library.books.collectAsLive(); val now by app.listening.now.collectAsLive()
+    val haze = remember { HazeState() }; val backdrop = remember { SheetBackdrop() }; val sheet = remember { PlayerSheet(scope) }
+    var query by rememberSaveable { mutableStateOf("") }; var said by remember { mutableStateOf<String?>(null) }
+    // The last audiobook stays in the bar, also when nothing was played since the app opened.
+    val heard = books?.let { all -> all.firstOrNull { it.id == now.book && it.audio != null } ?: all.filter { it.audio != null && it.listenedLast && it.shelf == ShelfKind.READING }.maxByOrNull { it.opened } }
+    fun tab(i: Int) { nav.navigate(routes[i]) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } }
+    val ask = askToNotify()
+    val go = remember(nav) {
+        Go({ b -> nav.navigate(BookRoute(AppJson.encodeToString(b))) { launchSingleTop = true } }, { id, at -> nav.navigate(ReadRoute(id, at ?: -1)) { launchSingleTop = true } }, { ask(); sheet.open() }, { tab(1) }, { nav.navigate(AddonsRoute) { launchSingleTop = true } }, { nav.navigate(GenreRoute(it.name)) }, { nav.navigate(ListRoute(it.addon.id, it.id, it.title)) },
+            { first, work -> scope.launch { said = first; said = attempt { work() }.getOrElse { it.message ?: "That didn't work" }; delay(3500); said = null } })
+    }
+    LaunchedEffect(Unit) { app.listening.connect(); app.opened.collect { uri -> go.say("Adding…") { val b = app.import(listOf(uri)); go.book(b.info); "Added ${b.info.title}" } } }
+    val fetching by app.fetching.state.collectAsLive(); LaunchedEffect(fetching.isNotEmpty()) { if (fetching.isNotEmpty()) ask() }
+    val at = tabOf(entry); val top = heard != null || at == 1; val typing = at == 1 && WindowInsets.isImeVisible
+    val room = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + dockHeight(top)
+    val slides = rememberPageSlides(::tabOf); val page = Modifier.background(MaterialTheme.colorScheme.background)
+    CompositionLocalProvider(LocalGo provides go, LocalSheetBackdrop provides backdrop, LocalDockRoom provides room) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            val height = constraints.maxHeight.toFloat()
+            NavHost(nav, HomeRoute, Modifier.fillMaxSize().hazeSource(haze).sheetBackdrop(), enterTransition = slides.enter, exitTransition = slides.exit, popEnterTransition = slides.popEnter, popExitTransition = slides.popExit, predictivePopEnterTransition = slides.swipeEnter, predictivePopExitTransition = slides.swipeExit) {
+                composable<HomeRoute> { SlidingPage(slides, page) { HomeScreen(dockRoom()) } }
+                composable<SearchRoute> { SlidingPage(slides, page) { SearchScreen(query, dockRoom()) } }
+                composable<LibraryRoute> { SlidingPage(slides, page) { LibraryScreen(dockRoom()) } }
+                composable<SettingsRoute> { SlidingPage(slides, page) { SettingsScreen(dockRoom()) } }
+                composable<BookRoute> { e -> SlidingPage(slides, page) { val b = remember { AppJson.decodeFromString<BookInfo>(e.toRoute<BookRoute>().book) }; BookScreen(b) { nav.popBackStack() } } }
+                composable<ReadRoute> { e -> val r = e.toRoute<ReadRoute>(); SlidingPage(slides, page) { ReaderScreen(r.id, r.at.takeIf { it >= 0 }, { nav.popBackStack() }) { go.player() } } }
+                composable<AddonsRoute> { SlidingPage(slides, page) { AddonsScreen { nav.popBackStack() } } }
+                composable<GenreRoute> { e -> val g = Genre.valueOf(e.toRoute<GenreRoute>().genre); SlidingPage(slides, page) { ShelfScreen(g.title, { app.genres.load(g) }) { nav.popBackStack() } } }
+                composable<ListRoute> { e -> val r = e.toRoute<ListRoute>(); SlidingPage(slides, page) { ShelfScreen(r.title, { app.addons.state.value?.books?.firstOrNull { it.addon.id == r.addon }?.let { a -> app.addons.open(Addons.Shelf(a.addon, r.id, r.title)) }.orEmpty().map { BookInfo(it.title, it.author, about = it.about, cover = it.cover) } }) { nav.popBackStack() } } }
+            }
+            AnimatedVisibility(hasDock(entry), Modifier.align(Alignment.BottomCenter), enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
+                val focus = LocalFocusManager.current
+                Dock(tabs, at, { i -> if (i == at) { if (i == 1) query = "" } else tab(i) }, haze, folded = typing, Modifier.imePadding().navigationBarsPadding().padding(DockMargin), top = if (at == 1) ({
+                    DockSearch(query, { query = it }, { focus.clearFocus() }, heard?.let { h -> { BookCover(h.info, h.cover, Modifier.padding(end = 6.dp).height(42.dp).clickable(onClickLabel = "Open the player") { sheet.open() }, RoundedCornerShape(7.dp), spine = false) } })
+                }) else heard?.let { h -> { MiniPlayer(h, now, Modifier.dragsSheet(sheet, height)) { sheet.open() } } })
+            }
+            AnimatedVisibility(said != null, Modifier.align(Alignment.BottomCenter).padding(bottom = room + 26.dp), enter = fadeIn(), exit = fadeOut()) { var last by remember { mutableStateOf("") }; said?.let { last = it }; Box(Modifier.padding(horizontal = 24.dp).frosted(null, CircleShape).padding(22.dp, 13.dp)) { Text(last, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 2) } }
+            if (sheet.shown && heard != null) {
+                Box(Modifier.fillMaxSize().graphicsLayer { translationY = (1f - sheet.open.value) * size.height; shape = RoundedCornerShape((36 * (1f - sheet.open.value)).dp); clip = true }.sheetBackdrop(1f)) { ListeningPage(heard, sheet, height) }
+                BackHandler { sheet.close() }
+            }
+        }
+    }
+}
+
+/** What you're listening to, in the bottom bar. Pulled up it becomes the whole page. */
+@Composable
+private fun MiniPlayer(b: Book, now: Heard, modifier: Modifier, onOpen: () -> Unit) {
+    val listening = LocalAppContainer.current.listening; val live = now.book == b.id; val audio = b.audio ?: return
+    val at = if (live) rememberPlace(now) else b.heardToMs; val c = audio.chapters.getOrNull(audio.chapterAt(at)); val line = ink.copy(alpha = 0.1f)
+    Row(modifier.fillMaxSize().clickable(onClickLabel = "Open the player", onClick = onOpen).drawBehind { drawLine(line, Offset(20.dp.toPx(), size.height), Offset(size.width - 20.dp.toPx(), size.height), 1.dp.toPx()) }.padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        BookCover(b.info, b.cover, Modifier.height(48.dp), RoundedCornerShape(6.dp), spine = false)
+        Column(Modifier.weight(1f).padding(horizontal = 13.dp)) {
+            Text(b.info.title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(now.problem?.takeIf { live } ?: listOfNotNull(c?.title?.let(::chapterName), "${spoken((c?.endMs ?: audio.lengthMs) - at)} left").joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (live) RoundButton(Icons.Rounded.Replay30, "Back 30 seconds", size = 48.dp, fill = Color.Transparent) { listening.skip(-30_000) }
+        RoundButton(if (live && now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (live && now.playing) "Pause" else "Play", size = 52.dp, fill = Color.Transparent) { if (live) listening.toggle() else listening.play(b) }
+    }
+}
+
+/** Asks once whether it may show downloads and the player in the notifications. */
+@Composable
+private fun askToNotify(): () -> Unit {
+    val context = LocalContext.current; val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    var asked by rememberSaveable { mutableStateOf(false) }
+    return { if (!asked && Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) { asked = true; launcher.launch(Manifest.permission.POST_NOTIFICATIONS) } }
+}

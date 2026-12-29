@@ -8,19 +8,27 @@ MAPPING=app/build/outputs/mapping/release/mapping.txt
 DEX=$("$ANALYZER" dex packages --defined-only "$APK")
 status=0
 # Navigation looks these up by reflection while the app starts: each needs its instance and serializer.
-for route in HomeRoute LibraryRoute SettingsRoute SearchRoute LikedRoute; do
-  short=$(sed -n "s/^app\.materialbox\.music\.ui\.$route -> \(.*\):$/\1/p" "$MAPPING")
+for route in HomeRoute SearchRoute LibraryRoute SettingsRoute AddonsRoute; do
+  short=$(sed -n "s/^app\.materialbox\.books\.ui\.$route -> \(.*\):$/\1/p" "$MAPPING")
   if [ -n "$short" ] && grep -qE "[[:space:]]${short//./\\.} .*INSTANCE" <<< "$DEX" && grep -qE "[[:space:]]${short//./\\.} .*serializer\(\)" <<< "$DEX"; then echo "route kept: $route"
   else echo "::error::R8 removed parts of $route; the app would crash at launch"; status=1; fi
 done
 # Pages that take details have their serializer in a companion instead.
-for route in AlbumRoute ArtistRoute AddonAlbumRoute PlaylistRoute; do
-  if grep -qE "app\.materialbox\.music\.ui\.$route\\\$Companion .*serializer\(\)" <<< "$DEX"; then echo "route kept: $route"
+for route in BookRoute ReadRoute GenreRoute ListRoute; do
+  if grep -qE "app\.materialbox\.books\.ui\.$route\\\$Companion .*serializer\(\)" <<< "$DEX"; then echo "route kept: $route"
   else echo "::error::R8 removed parts of $route; the app would crash at launch"; status=1; fi
 done
 # Android creates these by the name in the manifest.
-for cls in MusicApp MainActivity player.PlaybackService player.OfflineService update.InstallResult; do
-  if grep -qE "^C .*app\.materialbox\.music\.${cls//./\\.}$" <<< "$DEX"; then echo "class kept: $cls"
+for cls in BooksApp MainActivity player.ListeningService player.FetchingService update.InstallResult; do
+  if grep -qE "^C .*app\.materialbox\.books\.${cls//./\\.}$" <<< "$DEX"; then echo "class kept: $cls"
   else echo "::error::R8 removed or renamed $cls"; status=1; fi
+done
+# The addons' engine is native code that calls back into these by name.
+if grep -qE "^C .*com\.dokar\.quickjs\.QuickJs$" <<< "$DEX"; then echo "class kept: QuickJs"
+else echo "::error::R8 removed or renamed the addon engine"; status=1; fi
+FILES=$(unzip -l "$APK")
+for abi in arm64-v8a armeabi-v7a x86_64; do
+  if grep -q "lib/$abi/libquickjs.so" <<< "$FILES"; then echo "engine included: $abi"
+  else echo "::error::The addon engine is missing for $abi"; status=1; fi
 done
 exit $status

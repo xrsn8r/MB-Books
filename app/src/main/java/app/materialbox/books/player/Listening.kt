@@ -38,7 +38,7 @@ class Listening(private val context: Context, private val library: Library, priv
     val positionMs: Long get() = pretended ?: controller?.let { (starts.getOrNull(it.currentMediaItemIndex) ?: 0) + it.currentPosition } ?: 0
 
     fun connect() {
-        if (controller != null || connecting) return
+        if (controller != null || connecting || pretended != null) return
         connecting = true
         val future = MediaController.Builder(context, SessionToken(context, ComponentName(context, ListeningService::class.java)))
             .setListener(object : MediaController.Listener { override fun onDisconnected(c: MediaController) { if (controller === c) { controller = null; state.value = Heard() } } }).buildAsync()
@@ -94,9 +94,10 @@ class Listening(private val context: Context, private val library: Library, priv
                 controller?.volume = if (at is Sleep.At && left < FADE_MS) (left.toFloat() / FADE_MS).let { it * it } else 1f
                 delay(if (left > FADE_MS * 2) left - FADE_MS * 2 else 200)
             }
-            pause(); controller?.volume = 1f; sleeping.value = null
-            // Tomorrow starts with the first word of the next chapter.
-            if (at is Sleep.ChapterEnd) seekTo(at.atMs)
+            pause()
+            // Tomorrow starts with the first word of the next chapter. A jump in the same millisecond as the pause isn't noticed.
+            if (at is Sleep.ChapterEnd) { delay(50); seekTo(at.atMs) }
+            controller?.volume = 1f; sleeping.value = null
         }
     }
 

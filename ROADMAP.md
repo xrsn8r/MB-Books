@@ -1,0 +1,10 @@
+# Roadmap
+
+What could come next, roughly in order.
+
+- Your place, highlights and shelves on every device, through the MaterialBox server
+- Sign-in, API keys and the app switcher shared with MaterialBox and MB Music
+- Your highlights and reading time in one place
+- Listening while the rest of the audiobook downloads
+- PDF files
+- Tablets: two pages side by side

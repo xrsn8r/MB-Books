@@ -49,6 +49,8 @@ data class Book(
     /** How far you are, in whichever way you used last. */
     val part get() = (if (listenedLast) heardPart ?: readPart else readPart ?: heardPart) ?: 0f
     val here get() = text != null || audio != null
+    val readChapter get() = text?.chapters?.let { c -> c.getOrNull(c.indexOfLast { it.from <= readTo }.coerceAtLeast(0)) }
+    val heardChapter get() = audio?.let { it.chapters.getOrNull(it.chapterAt(heardToMs)) }
     val cover get() = info.cover ?: ownCover ?: info.square
     val square get() = info.square ?: cover
 }
@@ -72,7 +74,8 @@ class Library(dir: File, scope: CoroutineScope, private val now: () -> Long = Sy
 
     suspend fun change(id: String, change: (Book) -> Book) { store.update { a -> All(a.books.map { if (it.id == id) change(it) else it }) } }
 
-    suspend fun read(id: String, place: Int) = change(id) { b -> moved(b.copy(readTo = place, opened = now(), listenedLast = false), b.text?.let { place >= it.length - END_LETTERS } == true) }
+    /** [place] is the first letter on the page, and [seen] the last. */
+    suspend fun read(id: String, place: Int, seen: Int = place) = change(id) { b -> moved(b.copy(readTo = place, opened = now(), listenedLast = false), b.text?.let { seen >= it.length - END_LETTERS } == true) }
     suspend fun heard(id: String, ms: Long) = change(id) { b -> moved(b.copy(heardToMs = ms, opened = now(), listenedLast = true), b.audio?.let { ms >= it.lengthMs - END_MS } == true) }
     /** Opening a book you wanted to read makes it one you're reading, and its last page finishes it. */
     private fun moved(b: Book, atEnd: Boolean) = b.copy(shelf = if (atEnd) ShelfKind.FINISHED else ShelfKind.READING)

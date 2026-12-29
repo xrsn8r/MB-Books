@@ -16,6 +16,8 @@ import app.materialbox.books.data.Prefs
 import app.materialbox.books.data.Store
 import app.materialbox.books.data.TorBox
 import app.materialbox.books.details.Details
+import app.materialbox.books.details.Genres
+import kotlinx.coroutines.flow.MutableSharedFlow
 import app.materialbox.books.player.FetchingService
 import app.materialbox.books.player.Listening
 import app.materialbox.books.update.Updates
@@ -43,6 +45,7 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     val library = Library(dir, scope)
     val addons = Addons(dir, http)
     val find = details ?: Details(http)
+    val genres = Genres(dir, find)
     val torBox = TorBox(http, torBoxBase) { prefs.value.value?.torBox }
     val fetching = Fetching(library, addons, torBox, http, AudioProbe(::look), scope, mayLoad = { prefs.value.value?.wifiOnly != true || !metered() }, onStart = { FetchingService.start(app) })
     val listening = Listening(app, library, scope) { it.speed ?: prefs.value.value?.speed ?: 1f }
@@ -52,6 +55,9 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
         scope.launch { prefs.get(); prefs.value.collect { p -> if (p != null) { find.key = p.googleKey; find.order = p.sources } } }
         scope.launch { library.load(); addons.load() }
     }
+
+    /** Books opened from another app. */
+    val opened = MutableSharedFlow<Uri>(extraBufferCapacity = 4, replay = 0)
 
     fun change(change: (Prefs) -> Prefs) { scope.launch { prefs.update(change) } }
 

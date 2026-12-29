@@ -1,0 +1,59 @@
+package app.materialbox.books
+
+import android.app.Application
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import app.materialbox.books.data.Paper
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi", application = Application::class)
+class ScreensTest : Pages() {
+    @Test fun homeShowsTheBookYoureIn() {
+        fill(); show(); play()
+        compose.onNodeWithText("Chapter 3 · 45%").assertExists(); shot("home")
+        // A swipe brings the next one to the front.
+        compose.onAllNodesWithText("Night Ferry").onFirst().performTouchInput { swipeLeft() }; settle(20); compose.onNodeWithText("Chapter 3 · 40%").assertExists(); shot("home-next")
+    }
+
+    @Test fun nothingYet() { run { container.prefs.get() }; show(); compose.onNodeWithText("What are you reading?").assertExists(); shot("home-empty"); press("Find a book"); compose.onNodeWithText("Browse").assertExists() }
+
+    @Test fun aBookAndItsCopies() {
+        fill(); run { val (repo, all) = container.addons.browse(home + "/repo.json"); all.forEach { container.addons.install(repo.url, it) } }
+        show(); play(); tap("More about Night Ferry"); compose.onNodeWithText("Chapter 3 · 1 h 50 min left").assertExists(); shot("book")
+        press("About"); compose.onNodeWithText("Alex buys a ticket", substring = true).assertExists(); shot("book-about")
+        press("Copies"); compose.onNodeWithText("210 MB", substring = true).assertExists(); press("Find another copy")
+        until("copies") { compose.onAllNodesWithText("Best match").fetchSemanticsNodes().isNotEmpty() }; settle()
+        compose.onNodeWithText("Night Ferry, annotated").assertExists(); compose.onNodeWithText("can't be opened here yet", substring = true).assertExists(); compose.onNodeWithText("Closed today", substring = true).assertExists(); shot("copies", true)
+    }
+
+    @Test fun libraryAndSearch() {
+        fill(); show(); play(); tap("Library"); shot("library"); press("Finished"); compose.onNodeWithText("The Lamplighter").assertExists(); compose.onAllNodesWithText("Paper Boats").fetchSemanticsNodes().let { assertEquals(0, it.size) }
+        tap("Search"); until("popular") { compose.onAllNodesWithText("Popular in", substring = true).fetchSemanticsNodes().isNotEmpty() }; until("tiles") { container.genres.state.value!!.by.size == 9 }; settle(20); shot("search")
+        compose.onNodeWithContentDescription("Titles and authors").performTextInput("night ferry"); compose.mainClock.advanceTimeBy(600); until("found") { compose.onAllNodesWithText("Ivy Lane · 1920").fetchSemanticsNodes().isNotEmpty() }; shot("search-found")
+    }
+
+    @Test fun settingsAndAddons() {
+        fill(); show(); tap("Settings"); compose.onNodeWithText("Where copies of books come from").assertExists(); shot("settings")
+        press("Pages"); settle(20); compose.onNodeWithText("Line spacing").assertExists(); shot("settings-pages", true); press("Paper"); assertEquals(Paper.LIGHT, container.prefs.value.value!!.reading.paper); compose.onAllNodes(isRoot()).onLast().performTouchInput { down(androidx.compose.ui.geometry.Offset(width / 2f, 60f)); up() }; settle(30)
+        press("Addons"); compose.onNodeWithContentDescription("Paste a repository link").performTextInput("$home/repo.json"); settle(); press("Add")
+        until("list") { compose.onAllNodesWithText("Archive shelf").fetchSemanticsNodes().isNotEmpty() }; settle(20); shot("addons-list", true); compose.onAllNodesWithText("Add").onLast().performClick(); until("added") { container.addons.state.value!!.books.size == 1 }
+        run { val (repo, all) = container.addons.browse("$home/repo.json"); all.forEach { container.addons.install(repo.url, it) } }
+        compose.onAllNodes(isRoot()).onLast().performTouchInput { down(androidx.compose.ui.geometry.Offset(width / 2f, 60f)); up() }; settle(30)
+        compose.onNodeWithText("On, best first").assertExists(); shot("addons"); tap("Settings of My server"); until("settings") { compose.onAllNodesWithText("Large files too").fetchSemanticsNodes().isNotEmpty() }; settle(20); shot("addon-settings", true)
+    }
+}

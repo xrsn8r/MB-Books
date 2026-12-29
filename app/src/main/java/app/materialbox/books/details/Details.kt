@@ -31,14 +31,14 @@ import org.jsoup.Jsoup
 @Serializable
 enum class Source(val title: String, val about: String) {
     GOOGLE("Google Books", "Covers, ratings and summaries, with your own key"),
-    APPLE("Apple audiobooks", "Square covers and previews"),
+    APPLE("Apple audiobooks", "Square covers for audiobooks"),
     OPEN("Open Library", "Fills in what's missing"),
 }
 
 @Serializable
 data class BookInfo(
     val title: String, val author: String?, val year: Int? = null, val about: String? = null, val cover: String? = null, /** An audiobook's square one. */ val square: String? = null,
-    val rating: Double? = null, val ratings: Int? = null, val rated: Source? = null, val pages: Int? = null, val genre: String? = null, /** A sample to listen to. */ val preview: String? = null,
+    val rating: Double? = null, val ratings: Int? = null, val rated: Source? = null, val pages: Int? = null, val genre: String? = null,
 ) {
     /** The same book whichever source names it. */
     val key: String get() = bookKey(title, author)
@@ -89,6 +89,12 @@ class Details(private val http: OkHttpClient, private val google: String = "http
         return found
     }
 
+    /** Whether Google takes this key. Says why when it doesn't. */
+    suspend fun check(key: String) {
+        try { get("$google/books/v1/volumes".toHttpUrl().newBuilder().addQueryParameter("q", "sea").addQueryParameter("maxResults", "1").addQueryParameter("key", key).build().toString()) }
+        catch (e: Refused) { throw IOException("Google doesn't allow this key. Is the Books API turned on for it?") } catch (e: Wrong) { throw IOException("Google doesn't know this key") }
+    }
+
     /** Null when there's no key; that answer isn't remembered. */
     private suspend fun askGoogle(q: String): List<BookInfo>? {
         val key = key?.ifBlank { null } ?: return null
@@ -111,12 +117,15 @@ class Details(private val http: OkHttpClient, private val google: String = "http
         (answer["results"] as? JsonArray).orEmpty().mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
             BookInfo(o.text("collectionName")?.replace(Regex("""\s*\((?:un)?abridged\)""", RegexOption.IGNORE_CASE), "") ?: return@mapNotNull null, o.text("artistName"),
-                about = o.text("description")?.let(::prose), square = o.text("artworkUrl100")?.replace("100x100", "600x600"), genre = o.text("primaryGenreName"), preview = o.text("previewUrl"))
+                about = o.text("description")?.let(::prose), square = o.text("artworkUrl100")?.replace("100x100", "600x600"), genre = o.text("primaryGenreName"))
         }
     }
 
-    private suspend fun askOpen(q: String): List<BookInfo> {
-        val url = "$open/search.json".toHttpUrl().newBuilder().addQueryParameter("q", q).addQueryParameter("limit", "20").addQueryParameter("fields", "title,author_name,first_publish_year,cover_i,ratings_average,ratings_count,number_of_pages_median,subject").build()
+    /** What people read most of one subject, by Open Library. */
+    suspend fun popular(subject: String): List<BookInfo> = askOpen("subject:\"$subject\" language:eng", "readinglog").filter { it.cover != null }.distinctBy { it.key }
+
+    private suspend fun askOpen(q: String, sort: String? = null): List<BookInfo> {
+        val url = "$open/search.json".toHttpUrl().newBuilder().addQueryParameter("q", q).apply { if (sort != null) addQueryParameter("sort", sort) }.addQueryParameter("limit", "20").addQueryParameter("fields", "title,author_name,first_publish_year,cover_i,ratings_average,ratings_count,number_of_pages_median,subject").build()
         return (get(url.toString())["docs"] as? JsonArray).orEmpty().mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
             val rating = (o["ratings_average"] as? JsonPrimitive)?.doubleOrNull
@@ -125,11 +134,13 @@ class Details(private val http: OkHttpClient, private val google: String = "http
         }
     }
 
+    private class Wrong : IOException("The question was refused")
     private class Refused(code: Int) : IOException("Refused ($code)")
 
     private suspend fun get(url: String): JsonObject = runInterruptible(Dispatchers.IO) {
         http.newBuilder().callTimeout(15, TimeUnit.SECONDS).build().newCall(Request.Builder().url(url).header("User-Agent", "MB-Books").build()).execute().use { r ->
             if (r.code == 403 || r.code == 429) throw Refused(r.code)
+            if (r.code == 400) throw Wrong()
             if (!r.isSuccessful) throw IOException("The server answered with an error (${r.code})")
             runCatching { AppJson.parseToJsonElement(r.body.string()).jsonObject }.getOrElse { throw IOException("The answer makes no sense") }
         }
@@ -149,7 +160,7 @@ class Details(private val http: OkHttpClient, private val google: String = "http
             val all = LinkedHashMap<String, BookInfo>()
             for (list in lists) for (b in list) all[b.key] = all[b.key]?.let { a ->
                 a.copy(author = a.author ?: b.author, year = listOfNotNull(a.year, b.year).minOrNull(), about = a.about ?: b.about, cover = a.cover ?: b.cover, square = a.square ?: b.square, rating = a.rating ?: b.rating,
-                    ratings = if (a.rating != null) a.ratings else b.ratings, rated = a.rated ?: b.rated, pages = a.pages ?: b.pages, genre = a.genre ?: b.genre, preview = a.preview ?: b.preview)
+                    ratings = if (a.rating != null) a.ratings else b.ratings, rated = a.rated ?: b.rated, pages = a.pages ?: b.pages, genre = a.genre ?: b.genre)
             } ?: b
             return all.values.toList()
         }
