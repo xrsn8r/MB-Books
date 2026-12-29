@@ -52,4 +52,4 @@ abstract class Updater(protected val releases: Releases, private val scope: Coro
 }
 
 /** Where this app's releases are. */
-const val REPO = "xrsn8r/MaterialBox-Books"
+const val REPO = "xrsn8r/MB-Books"

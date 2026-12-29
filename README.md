@@ -17,12 +17,12 @@ What it can't do yet: open PDF or Kindle files, stream an audiobook before it's 
 
 ## Install
 
-Download the APK from [Releases](https://github.com/xrsn8r/MaterialBox-Books/releases/latest) on a phone with Android 12 or newer. After that, the app offers its own updates.
+Download the APK from [Releases](https://github.com/xrsn8r/MB-Books/releases/latest) on a phone with Android 12 or newer. After that, the app offers its own updates.
 
 ## Build
 
 ```bash
-git clone --recurse-submodules https://github.com/xrsn8r/MaterialBox-Books
+git clone --recurse-submodules https://github.com/xrsn8r/MB-Books
 ```
 
 ```bash
