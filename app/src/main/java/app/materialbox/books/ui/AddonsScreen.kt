@@ -94,14 +94,14 @@ fun AddonsScreen(onBack: () -> Unit) {
         if (books.isNotEmpty()) item {
             SmallHeading("On, best first", Modifier.padding(top = 22.dp, bottom = 10.dp))
             GlassCard(Modifier.padding(horizontal = 18.dp)) {
-                DragColumn(books.map { it.addon.id }, 0.dp, { id, to -> scope.launch { app.addons.move(books.indexOfFirst { it.addon.id == id }, to) } }) { id, handle ->
+                DragColumn(books.map { it.addon.id }, 0.dp, { id, to -> app.scope.launch { app.addons.move(books.indexOfFirst { it.addon.id == id }, to) } }) { id, handle ->
                     val a = books.firstOrNull { it.addon.id == id } ?: return@DragColumn
                     Column { if (books.first().addon.id != id) CardLine()
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(46.dp).background(veil, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) { Icon(if (a.addon.audio && !a.addon.books) ListenIcon else ReadIcon, null, Modifier.size(23.dp), tint = ink) }
                             Column(Modifier.weight(1f).padding(start = 14.dp, end = 4.dp)) { Text(a.addon.name, style = MaterialTheme.typography.titleMedium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(kinds(a.addon, signedIn), style = MaterialTheme.typography.bodyMedium, color = quiet, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                             RoundButton(Icons.Rounded.Settings, "Settings of ${a.addon.name}", size = 44.dp, fill = Color.Transparent, tint = quiet) { setting = a }
-                            Toggle(a.on, a.addon.name) { on -> scope.launch { app.addons.switch(id, on) } }
+                            Toggle(a.on, a.addon.name) { on -> app.scope.launch { app.addons.switch(id, on) } }
                             Icon(Icons.Rounded.DragIndicator, "Move ${a.addon.name}", handle.size(40.dp, 48.dp).padding(9.dp), tint = quiet)
                         }
                     }
@@ -162,7 +162,7 @@ private fun AddonSheet(a: Installed, onTorBox: () -> Unit, onClose: () -> Unit) 
         if (all == null) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally), color = ink)
         all?.getOrNull()?.forEach { s ->
             var value by remember { mutableStateOf(app.addons.setting(a.addon.id, s)) }; var kept by remember { mutableStateOf(value) }
-            fun keep(v: String) { value = v; kept = v; scope.launch { app.addons.set(a.addon.id, s, v) } }
+            fun keep(v: String) { value = v; kept = v; app.scope.launch { app.addons.set(a.addon.id, s, v) } }
             when (s.kind) {
                 AddonSetting.Kind.SWITCH -> Line(s.label, s.about, Modifier.padding(horizontal = 6.dp)) { Toggle(value == "true", s.label) { keep("$it") } }
                 // What it says about needing a service is already above.
@@ -172,6 +172,6 @@ private fun AddonSheet(a: Installed, onTorBox: () -> Unit, onClose: () -> Unit) 
                 else -> { SmallHeading(s.label); GlassField(value, { value = it }, s.hint ?: s.label, if (value == kept && value.isNotEmpty()) "Saved" else "Save", secret = s.kind == AddonSetting.Kind.SECRET) { keep(value.trim()) }; s.about?.let { Text(it, Modifier.padding(horizontal = 28.dp), style = MaterialTheme.typography.bodySmall, color = quiet) } }
             }
         }
-        Box(Modifier.padding(18.dp, 8.dp, 18.dp, 20.dp)) { PillButton("Remove addon", Icons.Rounded.Delete) { scope.launch { app.addons.remove(a.addon.id) }; close() } }
+        Box(Modifier.padding(18.dp, 8.dp, 18.dp, 20.dp)) { PillButton("Remove addon", Icons.Rounded.Delete) { app.scope.launch { app.addons.remove(a.addon.id) }; close() } }
     }
 }

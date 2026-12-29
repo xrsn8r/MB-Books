@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import app.materialbox.books.addons.Addons
 import app.materialbox.books.addons.Copy
 import app.materialbox.books.data.BestCopy
+import app.materialbox.books.data.Languages
 import app.materialbox.books.details.BookInfo
 import kotlinx.coroutines.launch
 
@@ -52,7 +53,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun CopiesSheet(info: BookInfo, audio: Boolean, onClose: () -> Unit) = GlassSheet(onClose, full = true) { close ->
     val app = LocalAppContainer.current; val scope = rememberCoroutineScope(); val open = LocalGo.current
-    val shelf by app.addons.state.collectAsLive()
+    val shelf by app.addons.state.collectAsLive(); val prefs by app.prefs.value.collectAsLive(); val languages = prefs?.languages ?: Languages()
+    var every by rememberSaveable { mutableStateOf(false) }
     var listen by rememberSaveable { mutableStateOf(audio) }
     val on = shelf?.books.orEmpty().filter { it.on && if (listen) it.addon.audio else it.addon.books }
     val found = remember(listen) { mutableStateListOf<Copy>() }; val problems = remember(listen) { mutableStateListOf<String>() }
@@ -66,8 +68,10 @@ fun CopiesSheet(info: BookInfo, audio: Boolean, onClose: () -> Unit) = GlassShee
     }
     // Copies of something else are only noise.
     val order = on.withIndex().associate { (i, a) -> a.addon.id to i }
-    val best = found.map { it to BestCopy.score(it, info.title, info.author) }.filter { (c, s) -> s > 0 || !BestCopy.opens(c) && s > -80 }.sortedWith(compareByDescending<Pair<Copy, Int>> { it.second }.thenBy { order[it.first.addon] ?: 99 }).map { it.first }
-    fun get(c: Copy) { scope.launch { app.fetching.get(app.library.add(info), c) }; close() }
+    val (fits, away) = found.partition { every || languages.shows(it) }
+    fun ranked(l: List<Copy>) = l.map { it to BestCopy.score(it, info.title, info.author) }.filter { (c, s) -> s > 0 || !BestCopy.opens(c) && s > -80 }.sortedWith(compareByDescending<Pair<Copy, Int>> { it.second }.thenBy { listen && languages.audioOnly.isNotEmpty() && it.first.languages.isEmpty() }.thenBy { order[it.first.addon] ?: 99 }).map { it.first }
+    val best = ranked(fits); val hidden = ranked(away).size
+    fun get(c: Copy) { app.scope.launch { app.fetching.get(app.library.add(info), c) }; close() }
     SheetTitle("Get this book")
     Pills(listOf(false to "Read", true to "Listen"), listen) { listen = it }
     Spacer(Modifier.height(14.dp))
@@ -81,21 +85,24 @@ fun CopiesSheet(info: BookInfo, audio: Boolean, onClose: () -> Unit) = GlassShee
         if (rest.isNotEmpty()) item { SmallHeading("Other copies", Modifier.padding(top = 22.dp, bottom = 4.dp)) }
         items(rest) { c ->
             val opens = BestCopy.opens(c)
-            Line(c.title, (if (opens) listOf(c.format?.uppercase(), c.size, c.author.takeIf { it != info.author }, c.addonName) else listOf(c.format?.uppercase(), c.size, "can't be opened here yet")).filterNotNull().joinToString(" · "), Modifier.padding(horizontal = 6.dp).alpha(if (opens) 1f else 0.5f), if (opens) ({ get(c) }) else null,
+            Line(c.title, (if (opens) listOf(c.format?.uppercase(), c.tongue(), c.size, c.author.takeIf { it != info.author }, c.addonName) else listOf(c.format?.uppercase(), c.size, "can't be opened here yet")).filterNotNull().joinToString(" · "), Modifier.padding(horizontal = 6.dp).alpha(if (opens) 1f else 0.5f), if (opens) ({ get(c) }) else null,
                 start = { Icon(if (listen) ListenIcon else Icons.Rounded.Description, null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.primary) }) { if (opens) Icon(Icons.Rounded.Download, "Download", tint = quiet) }
         }
         if (left > 0) item { Row(Modifier.padding(24.dp, 18.dp), verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp), color = quiet, strokeWidth = 2.dp); Spacer(Modifier.width(12.dp)); Text(if (left == on.size && on.size == 1) "Looking…" else "$left of ${on.size} addons still looking", style = MaterialTheme.typography.bodyMedium, color = quiet) } }
-        if (left == 0 && on.isNotEmpty() && best.isEmpty()) item { Nothing("Nothing found", "None of your addons have this ${if (listen) "audiobook" else "book"}.", Modifier.padding(vertical = 40.dp)) }
+        if (left == 0 && on.isNotEmpty() && best.isEmpty() && hidden == 0) item { Nothing("Nothing found", "None of your addons have this ${if (listen) "audiobook" else "book"}.", Modifier.padding(vertical = 40.dp)) }
+        if (hidden > 0) item { Line(if (hidden == 1) "One copy hidden because of its language" else "$hidden copies hidden because of their language", "Tap to see ${if (hidden == 1) "it" else "them"} this once", Modifier.padding(horizontal = 6.dp), { every = true }) }
         items(problems) { Text(it, Modifier.padding(24.dp, 6.dp), style = MaterialTheme.typography.bodySmall, color = quiet) }
         item { Spacer(Modifier.height(20.dp)) }
     }
 }
 
+private fun Copy.tongue() = languages.takeIf { it.size in 1..3 }?.joinToString("/") { it.title }
+
 @Composable
 private fun BestCard(c: Copy, onGet: () -> Unit) = Row(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(ink).clickable(onClick = onGet).padding(22.dp, 18.dp), verticalAlignment = Alignment.CenterVertically) {
     Column(Modifier.weight(1f)) {
         Text("Best match", style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp), color = paper)
-        Text(listOfNotNull(c.format?.uppercase(), c.size, c.addonName).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = paper.copy(alpha = 0.65f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(listOfNotNull(c.format?.uppercase(), c.tongue(), c.size, c.addonName).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = paper.copy(alpha = 0.65f), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
     Box(Modifier.size(50.dp).background(paper, CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Download, "Download the best match", tint = ink) }
 }

@@ -3,6 +3,9 @@ package app.materialbox.books
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
@@ -64,7 +67,7 @@ abstract class Pages {
                 at == "/ai/chat/completions" -> { asked += x.requestBody.readBytes().decodeToString(); """{"choices":[{"finish_reason":"stop","message":{"content":${kotlinx.serialization.json.JsonPrimitive(answer)}}}]}""".toByteArray() }
                 at == "/search.json" -> titles.mapIndexed { i, t -> """{"title":"$t","author_name":["Ivy Lane"],"first_publish_year":${1920 + i},"cover_i":$i,"ratings_average":3.9,"ratings_count":120}""" }.joinToString(",", """{"docs":[""", "]}").toByteArray()
                 at == "/repo.json" -> """{"name":"My shelves","extensions":[${addon("text", "My server", "\"ebook\"")},${addon("both", "Archive shelf", "\"ebook\",\"audiobook\"")}]}""".toByteArray()
-                at == "/text.js" -> """__cinderExport = { id: "text", getSettings() { return [{ id: "server", label: "Server address", type: "text" }, { id: "big", label: "Large files too", type: "toggle" }]; }, search(q) { return [{ id: "1", title: "Night Ferry", author: "Ivy Lane", format: "epub", size: "0.9 MB" }, { id: "2", title: "Night Ferry, annotated", author: "Ivy Lane", format: "epub", size: "3.1 MB" }, { id: "3", title: "Night Ferry", author: "Ivy Lane", format: "pdf", size: "41 MB" }]; }, getDiscoverSections() { return [{ id: "new", title: "New on my server" }]; }, getDiscoverItems() { return [{ id: "9", title: "Kites", author: "Ivy Lane" }]; } };""".toByteArray()
+                at == "/text.js" -> """__cinderExport = { id: "text", getSettings() { return [{ id: "server", label: "Server address", type: "text" }, { id: "big", label: "Large files too", type: "toggle" }]; }, search(q) { return [{ id: "1", title: "Night Ferry", author: "Ivy Lane", format: "epub", size: "0.9 MB" }, { id: "2", language: "English", title: "Night Ferry, annotated", author: "Ivy Lane", format: "epub", size: "3.1 MB" }, { id: "3", title: "Night Ferry", author: "Ivy Lane", format: "pdf", size: "41 MB" }, { id: "4", language: "de", title: "Nachtfähre", author: "Ivy Lane", format: "epub", size: "1.1 MB" }]; }, getDiscoverSections() { return [{ id: "new", title: "New on my server" }]; }, getDiscoverItems() { return [{ id: "9", title: "Kites", author: "Ivy Lane" }]; } };""".toByteArray()
                 at == "/both.js" -> """__cinderExport = { id: "both", getSettings() { return [{ id: "service", label: "Connected service needed", type: "label", subtitle: "Only looks for audiobooks." }, { id: "check", label: "Check the website", type: "webview" }]; }, search(q) { throw new Error("Closed today"); } };""".toByteArray()
                 else -> "{}".toByteArray()
             }
@@ -121,6 +124,11 @@ abstract class Pages {
     protected fun book(id: String = ferry) = container.library.books.value!!.single { it.id == id }
     protected fun tap(label: String) { compose.onAllNodesWithContentDescription(label).onFirst().performClick(); settle() }
     protected fun press(text: String) { compose.onAllNodesWithText(text).onFirst().performClick(); settle() }
+    /** Scrolls until a row of a page is clear of the bar at the bottom. */
+    protected fun see(text: String) {
+        val list = compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction()).onFirst(); list.performScrollToIndex(0); settle()
+        repeat(12) { if (compose.onAllNodesWithText(text).fetchSemanticsNodes().firstOrNull()?.let { it.boundsInRoot.bottom < list.fetchSemanticsNode().size.height * 0.75f } == true) return; list.performTouchInput { swipeUp(height * 0.6f, height * 0.4f) }; settle() }
+    }
     protected fun player() { compose.onAllNodesWithText("Night Ferry").onLast().performClick(); settle(30) }
     protected fun play() { container.listening.pretend(Heard(ferry, playing = true, speed = 1.25f), 5_404_000); settle() }
 }

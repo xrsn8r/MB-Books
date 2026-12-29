@@ -8,6 +8,7 @@ import java.net.URI
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancelAndJoin
@@ -84,7 +85,7 @@ class AddonRuntime internal constructor(private val web: AddonWeb) {
                 done.complete(JsonObject(mapOf("error" to JsonPrimitive("This addon doesn't work: ${e.message?.lineSequence()?.firstOrNull()}"))).toString())
             }
         }
-        try { json.parseToJsonElement(done.await()).jsonObject } finally { running.cancelAndJoin(); engine.close() }
+        try { json.parseToJsonElement(done.await()).jsonObject } finally { withContext(NonCancellable) { running.cancelAndJoin(); engine.close() } }
     }
 
     private suspend fun runCatchingAnswer(block: suspend () -> String): String = try { block() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {

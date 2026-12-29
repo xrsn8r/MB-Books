@@ -15,6 +15,7 @@ import java.util.zip.ZipFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -51,12 +52,14 @@ class Fetching(
 
     fun get(book: Book, copy: Copy) {
         val key = key(book.id, copy.audio)
-        if (jobs[key]?.isActive == true) return
+        val before = jobs[key]; if (before?.isActive == true) return
         copies[key] = book to copy
         show(key, Fetch(book.id, book.info.title, copy.audio, null, step = "Waiting"))
         jobs[key] = scope.launch {
+            // One that was stopped may still be letting go of the same folder.
+            before?.join()
             val work = File(library.folder(book.id, copy.audio).path + ".new")
-            val done = attempt {
+            val done = try { attempt {
                 if (!mayLoad()) throw IOException("Waiting for Wi-Fi. You can allow mobile data in Settings.")
                 turn.withPermit {
                     show(key) { it.copy(step = "Finding the file") }
@@ -68,17 +71,16 @@ class Fetching(
                     show(key) { it.copy(step = "Opening", part = null) }
                     if (copy.audio) audio(book.id, files, copy.addonName, work) else text(book.id, files.first().first, copy.addonName, work)
                 }
-            }
-            withContext(Dispatchers.IO) { work.deleteRecursively() }
+            } } finally { withContext(NonCancellable + Dispatchers.IO) { work.deleteRecursively() } }
             // Before it's told, so "Try again" can start at once.
-            jobs -= key
+            coroutineContext[Job]?.let { jobs.remove(key, it) }
             done.onSuccess { copies -= key; now.update { it - key } }.onFailure { e -> show(key) { it.copy(problem = e.message ?: "This copy couldn't be downloaded", part = null) } }
         }
         onStart()
     }
 
     fun again(key: String) { copies[key]?.let { (b, c) -> get(b, c) } ?: forget(key) }
-    fun forget(key: String) { jobs.remove(key)?.cancel(); copies -= key; now.update { it - key } }
+    fun forget(key: String) { jobs[key]?.cancel(); copies -= key; now.update { it - key } }
 
     /** Adds a book from a file you have. Its own title finds the rest. */
     suspend fun import(files: List<Pair<String, File>>, find: suspend (title: String, author: String?) -> app.materialbox.books.details.BookInfo?): Book {
@@ -109,7 +111,7 @@ class Fetching(
 
     /** Goes on where it stopped when the connection was lost. */
     private suspend fun load(from: RemotePart, to: File, progress: (Float?) -> Unit) {
-        var tries = 0
+        var tries = 0; var most = 0L
         while (true) {
             val had = to.length()
             try {
@@ -117,6 +119,7 @@ class Fetching(
                     val request = Request.Builder().url(from.url).apply { from.headers.forEach { (k, v) -> runCatching { header(k, v) } }; if (had > 0) header("Range", "bytes=$had-") }.build()
                     http.newCall(request).execute().use { r ->
                         if (r.code == 416 && had > 0) return@use
+                        if (r.code == 408 || r.code == 429 || r.code >= 500) throw Busy("The site is too busy (${r.code}). Try again later.")
                         if (!r.isSuccessful) throw Gone("The site answered with an error (${r.code})")
                         val on = r.code == 206; val size = r.body.contentLength().takeIf { it >= 0 }?.plus(if (on) had else 0)
                         if ((size ?: 0) > to.parentFile!!.usableSpace) throw Gone("There isn't enough free storage")
@@ -127,10 +130,16 @@ class Fetching(
                         }
                     }
                 }
-            } catch (e: Gone) { throw e } catch (e: IOException) { if (to.length() == had && ++tries >= 4) throw IOException("The connection was lost. Try again."); kotlinx.coroutines.delay(1_500L * (tries + 1)) }
+            } catch (e: Gone) { throw e } catch (e: IOException) {
+                if (to.parentFile!!.usableSpace < 1_000_000) throw IOException("There isn't enough free storage")
+                // Sites that can't go on in the middle start over: only getting further than ever counts.
+                if (to.length() > most) most = to.length() else if (++tries >= 4) throw if (e is Busy) e else IOException("The connection was lost. Try again.")
+                kotlinx.coroutines.delay(1_500L * (tries + 1))
+            }
         }
     }
     private class Gone(message: String) : IOException(message)
+    private class Busy(message: String) : IOException(message)
 
     private suspend fun text(id: String, file: File, from: String, work: File) = withContext(Dispatchers.IO) {
         val kind = kind(file); if (kind != Kind.EPUB) throw IOException(kind.problem)
@@ -163,7 +172,12 @@ class Fetching(
         library.change(id) { it.copy(audio = AudioCopy(parts, from, bytes, chapters), heardToMs = it.heardToMs.coerceAtMost(at)) }
     }
 
-    private fun put(ready: File, at: File) { at.deleteRecursively(); at.parentFile!!.mkdirs(); if (!ready.renameTo(at)) throw IOException("The files couldn't be saved") }
+    /** The old files stay until the new ones are there. */
+    private fun put(ready: File, at: File) {
+        val old = File(at.path + ".old"); old.deleteRecursively(); at.parentFile!!.mkdirs()
+        if (at.exists() && !at.renameTo(old) || !ready.renameTo(at)) { if (!at.exists()) old.renameTo(at); throw IOException("The files couldn't be saved") }
+        old.deleteRecursively()
+    }
 
     /** The audio in a zip file. Their names inside are only used to sort them, never as places on the phone. */
     private fun unpack(zip: File, work: File): List<Pair<File, String?>> = ZipFile(zip).use { z ->

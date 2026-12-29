@@ -6,7 +6,7 @@ APP = "app.materialbox.books"
 os.makedirs("shots", exist_ok=True)
 
 def adb(*a, check=False):
-    r = subprocess.run(["adb", *a], capture_output=True, timeout=120)
+    r = subprocess.run(["adb", *a], capture_output=True, timeout=300)
     if check and r.returncode: sys.exit(f"adb {' '.join(a)}: {r.stderr.decode()}")
     return r.stdout
 
@@ -43,6 +43,16 @@ def tap(label, then=None, name=None):
     if then: find(then)
     shot(name or re.sub(r"\W+", "-", label.lower())); print("opened", label, flush=True)
 
+def row(label):
+    """Scrolls a row of Settings clear of the bar at the bottom."""
+    w, h = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size").decode())[-1])
+    def swipe(a, b): adb("shell", "input", "swipe", str(w // 2), str(int(h * a)), str(w // 2), str(int(h * b)), "400"); time.sleep(1)
+    swipe(0.3, 0.7); swipe(0.3, 0.7)
+    for _ in range(8):
+        n = next((n for n in nodes() if n.get("text") == label), None)
+        if n is not None and int(re.findall(r"\d+", n.get("bounds"))[3]) < h * 0.72: return
+        swipe(0.6, 0.4)
+
 def back():
     adb("shell", "input", "keyevent", "BACK"); time.sleep(1.5)
     if pid() != start: died("going back")
@@ -54,13 +64,21 @@ start = pid()
 if not start: died("while starting")
 find("What are you reading?"); shot("home")
 tap("Settings", "Where copies of books come from")
-for row, inside in (("Speed for new audiobooks", "1.5×"), ("Pages", "Text size"), ("TorBox", None), ("Google Books key", "Paste your key"), ("OpenRouter", "Get a key")):
-    tap(row, inside); back()
-    if not any(n.get("text") == "Where copies of books come from" for n in nodes()): back()
-    find("Where copies of books come from")
-tap("Addons"); back()
+for name, inside in (("Languages", "Only these, for audiobooks"), ("Speed for new audiobooks", "1.5×"), ("Pages", "Text size"), ("TorBox", None), ("Google Books key", "Paste your key"), ("OpenRouter", "Get a key")):
+    row(name); tap(name, inside); back()
+    # A sheet hides the bar from this script, so seeing the bar means it closed.
+    if not any("Library" in (n.get("text"), n.get("content-desc")) for n in nodes()): back()
+    find("Library")
+row("Addons"); tap("Addons"); back()
 tap("Library"); tap("Search")
 print("Every page opened")
+
+# Thousands of taps and swipes in no order at all. The app may not stop or hang.
+for seed in ("11", "23"):
+    out = adb("shell", "monkey", "-p", APP, "-s", seed, "--throttle", "45", "--pct-syskeys", "0", "--pct-appswitch", "3", "1500").decode(errors="replace")
+    if "CRASH" in out or "NOT RESPONDING" in out: start = "-"; died("during random taps: " + out[-3000:])
+print("Survived random taps")
+adb("shell", "am", "start", "-n", f"{APP}/.MainActivity"); time.sleep(3)
 
 # After a crash, the next start says what happened.
 adb("shell", "am", "crash", APP); time.sleep(3); start = ""

@@ -132,10 +132,20 @@ class Epub(private val file: File) {
             val kept = styles.map { it.copy(to = minOf(it.to, text.length)) }.filter { it.from < it.to }; styles.clear()
             if (text.isNotBlank() && text != "•") add(Block(end, kind, text, kept))
         }
-        private fun add(b: Block) { out += b }
+        /** Some books put a whole chapter in one paragraph. In pieces it stays quick, and fits in what Android can draw. No letter moves. */
+        private fun add(b: Block) {
+            var from = 0
+            while (b.text.length - from > MOST) {
+                val space = b.text.lastIndexOfAny(charArrayOf(' ', '\n'), from + MOST - 1); val to = if (space > from) space + 1 else from + MOST
+                out += b.piece(from, to); from = to
+            }
+            out += if (from == 0) b else b.piece(from, b.text.length)
+        }
+        private fun Block.piece(from: Int, to: Int) = Block(at + from, kind, text.substring(from, to).let { if (it.endsWith('\n')) it.dropLast(1) + ' ' else it }, styles.mapNotNull { x -> Styled(maxOf(x.from, from) - from, minOf(x.to, to) - from, x.look).takeIf { it.from < it.to } })
     }
 
     private companion object {
+        const val MOST = 4000
         val FONTS = listOf(".ttf", ".otf", ".woff", ".woff2")
         val SKIP = setOf("script", "style", "head", "template", "audio", "video", "iframe", "object", "rp", "rt", "math")
         val OWN_LINE = setOf("p", "div", "section", "article", "header", "footer", "aside", "main", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "li", "dl", "dt", "dd", "table", "tr", "figure", "figcaption", "pre", "nav", "address", "center")

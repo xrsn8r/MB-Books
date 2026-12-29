@@ -113,7 +113,7 @@ fun HomeScreen(room: Dp) {
                         f.pick?.reason?.ifEmpty { null }?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge, color = ink.copy(alpha = 0.86f), maxLines = 3, overflow = TextOverflow.Ellipsis) }
                         Spacer(Modifier.height(16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                            if (b == null) { PillButton("Want to read", Plus, bright = true) { scope.launch { app.library.add(f.info) } }; RoundButton(Icons.Rounded.Close, "Not for me: ${f.info.title}", size = ButtonHeight) { scope.launch { app.picks.decline(f.info) } } }
+                            if (b == null) { PillButton("Want to read", Plus, bright = true) { app.scope.launch { app.library.add(f.info) } }; RoundButton(Icons.Rounded.Close, "Not for me: ${f.info.title}", size = ButtonHeight) { app.scope.launch { app.picks.decline(f.info) } } }
                             if (b?.text != null) PillButton("Read", ReadIcon, bright = true) { go.read(b.id, null) }
                             if (b?.audio != null) PillButton("Listen", ListenIcon, bright = b.text == null) { app.listening.play(b); go.player() }
                             if (b?.here == false) GetButton(b)

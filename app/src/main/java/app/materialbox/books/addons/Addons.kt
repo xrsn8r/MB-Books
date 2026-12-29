@@ -1,6 +1,7 @@
 package app.materialbox.books.addons
 
 import app.materialbox.books.data.AppJson
+import app.materialbox.books.data.Language
 import app.materialbox.books.data.Store
 import app.materialbox.books.data.writeWhole
 import app.materialbox.common.attempt
@@ -54,7 +55,7 @@ data class AddonSetting(val id: String, val label: String, val kind: Kind, val d
 /** Something an addon found. [raw] goes back to it unchanged when you choose this one. */
 data class Copy(
     val addon: String, val addonName: String, val id: String, val title: String, val author: String?, val cover: String?, val about: String?,
-    val format: String?, val size: String?, val audio: Boolean, val raw: JsonObject,
+    val format: String?, val size: String?, val audio: Boolean, val raw: JsonObject, /** Empty when it can't be told. */ val languages: Set<Language> = emptySet(),
 )
 
 /** What there is to download: the parts of an audiobook in order, or one book. */
@@ -163,7 +164,8 @@ class Addons(private val dir: File, private val http: OkHttpClient) {
         val format = o.text("format")
         val audio = addon.audio && (!addon.books || format?.contains("audio", true) == true || format?.lowercase() in SOUND)
         Copy(addon.id, addon.name, o.text("id") ?: return@mapNotNull null, o.text("title")?.trim()?.ifEmpty { null } ?: return@mapNotNull null, o.text("author")?.trim()?.ifEmpty { null }, web(o.text("cover")),
-            o.text("description") ?: (o["extra"] as? JsonObject)?.text("description"), format, o.text("size") ?: o.text("fileSize"), audio, o)
+            o.text("description") ?: (o["extra"] as? JsonObject)?.text("description"), format, o.text("size") ?: o.text("fileSize"), audio, o,
+            Language.of(o.text("language") ?: (o["extra"] as? JsonObject)?.text("language"), o.text("title").orEmpty(), o.text("description") ?: (o["extra"] as? JsonObject)?.text("description"), addon.language))
     }
 
     private fun headers(e: JsonElement?) = (e as? JsonObject).orEmpty().mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }.toMap()
@@ -212,7 +214,7 @@ class Addons(private val dir: File, private val http: OkHttpClient) {
         @Synchronized override fun get(key: String) = all[key]
         @Synchronized override fun set(key: String, value: String?) {
             if (value == null) all.remove(key) else { if (value.length > 500_000) return; all[key] = value }
-            file.writeWhole(AppJson.encodeToString(MAP, all).toByteArray())
+            try { file.writeWhole(AppJson.encodeToString(MAP, all).toByteArray()) } catch (_: IOException) {}
         }
         @Synchronized fun values() = all.values.toList()
     }

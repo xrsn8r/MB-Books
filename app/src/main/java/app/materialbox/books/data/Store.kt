@@ -1,9 +1,11 @@
 package app.materialbox.books.data
 
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -30,10 +32,13 @@ class Store<T : Any>(private val file: File, private val type: KSerializer<T>, p
 
     suspend fun get(): T = state.value ?: lock.withLock { read() }
 
+    /** A page that closes meanwhile doesn't stop it halfway. Without room to write, the change lasts until the app closes or the next one fits. */
     suspend fun update(change: (T) -> T): T = lock.withLock {
-        val before = read(); val after = change(before)
-        if (after != before) { withContext(Dispatchers.IO) { file.writeWhole(AppJson.encodeToString(type, after).toByteArray()) }; state.value = after }
-        after
+        withContext(NonCancellable) {
+            val before = read(); val after = change(before)
+            if (after != before) { withContext(Dispatchers.IO) { try { file.writeWhole(AppJson.encodeToString(type, after).toByteArray()) } catch (_: IOException) {} }; state.value = after }
+            after
+        }
     }
 
     private suspend fun read(): T = state.value ?: withContext(Dispatchers.IO) {

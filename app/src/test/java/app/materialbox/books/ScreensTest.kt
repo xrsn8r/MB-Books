@@ -1,5 +1,7 @@
 package app.materialbox.books
 
+import app.materialbox.books.data.Language
+import app.materialbox.books.data.Languages
 import androidx.compose.ui.test.captureToImage
 import org.robolectric.Shadows.shadowOf
 import android.os.Looper
@@ -45,6 +47,17 @@ class ScreensTest : Pages() {
         compose.onNodeWithText("Night Ferry, annotated").assertExists(); compose.onNodeWithText("can't be opened here yet", substring = true).assertExists(); compose.onNodeWithText("Closed today", substring = true).assertExists(); shot("copies", true)
     }
 
+    @Test fun languagesYouDontWant() {
+        fill(); run { val (repo, all) = container.addons.browse(home + "/repo.json"); all.forEach { container.addons.install(repo.url, it) } }
+        show(); tap("Settings"); press("Languages"); settle(20); tap("Hide German"); tap("Only audiobooks in English"); settle(10); compose.onNodeWithText("Also hide those that don't say").assertExists(); shot("languages", true)
+        assertEquals(Languages(setOf(Language.GERMAN), setOf(Language.ENGLISH)), container.prefs.value.value!!.languages)
+        compose.onNode(isDialog()).performTouchInput { down(androidx.compose.ui.geometry.Offset(width / 2f, 60f)); up() }; settle(30)
+        compose.onNodeWithText("German hidden · audiobooks only in English").assertExists()
+        tap("Home"); tap("More about Night Ferry"); press("Copies"); press("Find another copy"); until("copies") { compose.onAllNodesWithText("One copy hidden because of its language").fetchSemanticsNodes().isNotEmpty() }; settle()
+        compose.onNodeWithText("Nachtfähre").assertDoesNotExist(); compose.onNodeWithText("EPUB · English", substring = true).assertExists(); shot("languages-copies", true)
+        press("One copy hidden because of its language"); settle(); compose.onNodeWithText("Nachtfähre").assertExists()
+    }
+
     @Test fun libraryAndSearch() {
         fill(); show(); play(); tap("Library"); shot("library"); press("Finished"); compose.onNodeWithText("The Lamplighter").assertExists(); compose.onAllNodesWithText("Paper Boats").fetchSemanticsNodes().let { assertEquals(0, it.size) }
         tap("Search"); until("popular") { compose.onAllNodesWithText("Popular in", substring = true).fetchSemanticsNodes().isNotEmpty() }; until("tiles") { container.genres.state.value!!.by.size == 9 }; settle(20); shot("search")
@@ -64,11 +77,11 @@ class ScreensTest : Pages() {
     @Test fun everySheetInSettingsOpens() {
         fill(); show(); tap("Settings")
         fun away() { compose.onNode(isDialog()).performTouchInput { down(androidx.compose.ui.geometry.Offset(width / 2f, 60f)); up() }; settle(30) }
-        press("Google Books key"); settle(20); compose.onNodeWithContentDescription("Paste your key").performTextInput("made-up"); settle(); shot("settings-google", true); away()
-        press("OpenRouter"); settle(20); compose.onNodeWithContentDescription("Paste your key").assertExists(); away()
-        press("TorBox"); settle(20); away(); press("Speed for new audiobooks"); settle(20); away()
+        see("Google Books key"); press("Google Books key"); settle(20); compose.onNodeWithContentDescription("Paste your key").performTextInput("made-up"); settle(); shot("settings-google", true); away()
+        see("OpenRouter"); press("OpenRouter"); settle(20); compose.onNodeWithContentDescription("Paste your key").assertExists(); away()
+        see("TorBox"); press("TorBox"); settle(20); away(); see("Speed for new audiobooks"); press("Speed for new audiobooks"); settle(20); away()
         run { container.prefs.update { it.copy(googleKey = "made-up", torBox = "made-up") } }; settle()
-        press("Google Books key"); settle(20); away(); press("TorBox"); settle(20); compose.onNodeWithText("You're signed in", substring = true).assertExists()
+        see("Google Books key"); press("Google Books key"); settle(20); away(); see("TorBox"); press("TorBox"); settle(20); compose.onNodeWithText("You're signed in", substring = true).assertExists()
     }
 
     /** Every frame on the way, drawn as phones do: a page that's behind its own sheet must not end up inside itself. */
@@ -82,7 +95,7 @@ class ScreensTest : Pages() {
             compose.onNode(isDialog()).performTouchInput { down(androidx.compose.ui.geometry.Offset(width / 2f, 60f)); up() }; frames(30); compose.mainClock.autoAdvance = true
         }
         fill(); show(); tap("Settings"); frames(2)
-        for (row in listOf("Speed for new audiobooks", "Google Books key")) open { compose.onNodeWithText(row).performClick() }
+        for (row in listOf("Speed for new audiobooks", "Google Books key")) { see(row); open { compose.onNodeWithText(row).performClick() } }
         player(); play(); frames(2); open { compose.onNodeWithText("1.25×").performClick() }
     }
 }

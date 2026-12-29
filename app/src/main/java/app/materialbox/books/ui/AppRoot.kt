@@ -88,6 +88,7 @@ import app.materialbox.common.rememberPageSlides
 import app.materialbox.common.sheetBackdrop
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -132,7 +133,7 @@ fun AppRoot() {
         Go({ b -> nav.navigate(BookRoute(AppJson.encodeToString(b))) { launchSingleTop = true } }, { id, at -> nav.navigate(ReadRoute(id, at ?: -1)) { launchSingleTop = true } }, { ask(); sheet.open() }, { tab(1) }, { nav.navigate(AddonsRoute) { launchSingleTop = true } }, { nav.navigate(GenreRoute(it.name)) }, { nav.navigate(ListRoute(it.addon.id, it.id, it.title)) },
             { first, work -> scope.launch { said = first; said = attempt { work() }.getOrElse { it.message ?: "That didn't work" }; delay(3500); said = null } })
     }
-    LaunchedEffect(Unit) { app.listening.connect(); app.opened.collect { uri -> go.say("Adding…") { val b = app.import(listOf(uri)); go.book(b.info); "Added ${b.info.title}" } } }
+    LaunchedEffect(Unit) { app.listening.connect(); app.opened.collect { uri -> go.say("Adding…") { val b = app.scope.async { app.import(listOf(uri)) }.await(); go.book(b.info); "Added ${b.info.title}" } } }
     val fetching by app.fetching.state.collectAsLive(); LaunchedEffect(fetching.isNotEmpty()) { if (fetching.isNotEmpty()) ask() }
     val at = tabOf(entry); val top = heard != null || at == 1; val typing = at == 1 && WindowInsets.isImeVisible
     val room = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + dockHeight(top)

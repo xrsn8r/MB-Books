@@ -5,6 +5,8 @@ import app.materialbox.books.addons.Copy
 import app.materialbox.books.data.AudioProbe
 import app.materialbox.books.data.BestCopy
 import app.materialbox.books.data.Fetching
+import app.materialbox.books.data.Language
+import app.materialbox.books.data.Languages
 import app.materialbox.books.data.Library
 import app.materialbox.books.data.TorBox
 import app.materialbox.books.details.BookInfo
@@ -14,6 +16,7 @@ import java.net.InetSocketAddress
 import java.nio.file.Files
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -35,6 +38,7 @@ class FetchingTest {
     private val asked = java.util.Collections.synchronizedList(ArrayList<String>())
     @Volatile private var cutOnce = true
     @Volatile private var polls = 0
+    @Volatile private var busy = 2
     private val server: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         executor = java.util.concurrent.Executors.newCachedThreadPool()
         createContext("/") { x ->
@@ -42,7 +46,8 @@ class FetchingTest {
             fun json(d: String) = """{"success":true,"data":$d}""".toByteArray()
             val body = when {
                 at == "/repo.json" -> """{"extensions":[{"id":"s","name":"Shelf","version":"1","contentTypes":["ebook","audiobook"],"scriptUrl":"/s.js"}]}""".toByteArray()
-                at == "/s.js" -> """__cinderExport = { id: "s", resolve(i) { const h = "${"$"}HOME"; return { epub: { url: h + "/b.epub", headers: { Referer: "shelf" } }, page: { url: h + "/page" }, parts: { audioFiles: [{ url: h + "/2.mp3", title: "One" }, { url: h + "/3.mp3", title: "Two" }] }, magnet: { debridLink: "magnet:?xt=urn:btih:00" }, gone: { url: h + "/gone" } }[i.id]; } };""".replace("\$HOME", home).toByteArray()
+                at == "/short.mp3" -> mp3(1); at == "/busy" && busy-- <= 0 -> epub
+                at == "/s.js" -> """__cinderExport = { id: "s", resolve(i) { const h = "${"$"}HOME"; return { epub: { url: h + "/b.epub", headers: { Referer: "shelf" } }, page: { url: h + "/page" }, parts: { audioFiles: [{ url: h + "/2.mp3", title: "One" }, { url: h + "/3.mp3", title: "Two" }] }, magnet: { debridLink: "magnet:?xt=urn:btih:00" }, gone: { url: h + "/gone" }, busy: { epub: { url: h + "/busy" } }.epub, short: { url: h + "/short.mp3" } }[i.id]; } };""".replace("\$HOME", home).toByteArray()
                 at == "/b.epub" -> epub; at == "/page" -> "<html>Log in".toByteArray()
                 at.endsWith(".mp3") -> mp3(at[1].digitToInt())
                 at == "/torrents/createtorrent" -> json("""{"torrent_id":7}""")
@@ -50,6 +55,9 @@ class FetchingTest {
                 at == "/torrents/requestdl" -> json("\"$home/${if ("file_id=2" in x.requestURI.query) 4 else 5}.mp3\"")
                 else -> ByteArray(0)
             }
+            if (at == "/busy" && body.isEmpty()) { x.sendResponseHeaders(503, -1); x.close(); return@createContext }
+            // Never sends all of it, and can't go on in the middle.
+            if (at == "/short.mp3") { x.sendResponseHeaders(200, body.size.toLong()); x.responseBody.write(body, 0, 90_000 + (asked.size % 3) * 10_000); x.responseBody.flush(); x.close(); return@createContext }
             if (body.isEmpty()) { x.sendResponseHeaders(404, -1); x.close(); return@createContext }
             if (at == "/3.mp3" && cutOnce) { cutOnce = false; x.sendResponseHeaders(200, body.size.toLong()); x.responseBody.write(body, 0, 100_000); x.responseBody.flush(); x.close(); return@createContext }
             val part = if (range != null) body.copyOfRange(range, body.size) else body
@@ -67,7 +75,7 @@ class FetchingTest {
     private suspend fun get(c: Copy): String? {
         if (addons.load().books.isEmpty()) addons.browse(home).let { (r, a) -> addons.install(r.url, a.single()) }
         val b = library.add(BookInfo("Night Ferry", "Ivy Lane")); fetching.get(b, c)
-        return withTimeout(20_000) { fetching.state.first { s -> s.values.all { it.problem != null } } }.values.firstOrNull()?.problem
+        return withTimeout(40_000) { fetching.state.first { s -> s.values.all { it.problem != null } } }.values.firstOrNull()?.problem
     }
     private suspend fun book() = library.load().single()
 
@@ -92,6 +100,37 @@ class FetchingTest {
         assertNull(get(copy("magnet", true)))
         assertEquals(listOf("Book 9", "Book 10"), book().audio!!.parts.map { it.title }); assertArrayEquals(mp3(4), library.file(book().id, true, "0000").readBytes())
         assertTrue("no EPUB" in get(copy("magnet"))!!)
+    }
+
+    @Test fun aBusySiteGetsAnotherTry() = runBlocking { assertNull(get(copy("busy"))); assertNotNull(book().text) }
+
+    @Test fun givesUpInTheEnd() = runBlocking { assertTrue(get(copy("short", true))!!.contains("connection was lost")); assertTrue(library.files.walk().none { it.isFile }) }
+
+    @Test fun stoppedAndStartedAgain() = runBlocking {
+        get(copy("epub")); val b = book()
+        repeat(5) { fetching.get(b, copy("parts", true)); delay(40L * it); fetching.forget(fetching.key(b.id, true)) }
+        assertNull(get(copy("parts", true))); assertEquals(2, library.folder(b.id, true).listFiles()!!.size)
+        assertTrue(library.files.walk().none { it.name.endsWith(".new") || it.name.endsWith(".old") })
+    }
+
+    @Test fun tidiesWhatWasLeftHalfway() = runBlocking {
+        val at = library.folder("x", false); File("$at.old").mkdirs(); File("$at.old/book.epub").writeText("old"); File("$at.new").mkdirs(); library.tidy()
+        assertEquals("old", File(at, "book.epub").readText()); assertEquals(listOf("text"), at.parentFile!!.list()!!.toList())
+    }
+
+    @Test fun languages() {
+        fun of(title: String, said: String? = null, about: String? = null, addon: String? = null) = Language.of(said, title, about, addon).joinToString("/") { it.title }
+        assertEquals("German", of("Night Ferry", "ger")); assertEquals("English", of("Night Ferry", "en-GB")); assertEquals("English/French", of("Night Ferry", "English, French"))
+        assertEquals("", of("Night Ferry", "Multilingual", addon = "Multilingual")); assertEquals("English", of("Night Ferry", addon = "English"))
+        assertEquals("German", of("Night Ferry [German] (M4B)", addon = "English")); assertEquals("German", of("Nachtfähre - Hörbuch")); assertEquals("French", of("Night Ferry [FR]")); assertEquals("Spanish", of("Night Ferry (SPA 64kbps)"))
+        assertEquals("Russian", of("Ночной паром")); assertEquals("Japanese", of("夜のフェリー")); assertEquals("Dutch", of("Night Ferry", about = "Read by Moss. Language: Dutch"))
+        // Words that only look like one.
+        for (t in listOf("The English Patient", "Night Ferry [HE-AAC]", "Night Ferry (It Ends)", "Night Ferry (No 2 in the series)", "Night Ferry [64 kbps]")) assertEquals(t, "", of(t))
+        fun c(audio: Boolean, vararg l: Language) = copy("1", audio).copy(languages = l.toSet())
+        val rules = Languages(hidden = setOf(Language.GERMAN), audioOnly = setOf(Language.ENGLISH, Language.GERMAN))
+        assertTrue(rules.shows(c(false, Language.ENGLISH)) && !rules.shows(c(false, Language.GERMAN)) && rules.shows(c(false)) && rules.shows(c(false, Language.GERMAN, Language.FRENCH)))
+        assertTrue(rules.shows(c(true, Language.GERMAN)) && !rules.shows(c(true, Language.FRENCH)) && rules.shows(c(true)) && !rules.copy(strict = true).shows(c(true)))
+        assertTrue(!Languages(hidden = setOf(Language.GERMAN)).shows(c(true, Language.GERMAN)))
     }
 
     @Test fun waitsForWifi() = runBlocking {

@@ -8,6 +8,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import app.materialbox.books.data.AudioCopy
 import app.materialbox.books.data.Book
 import app.materialbox.books.data.Library
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +34,7 @@ class Listening(private val context: Context, private val library: Library, priv
     private val waiting = ArrayList<(MediaController) -> Unit>()
     private var starts: List<Long> = emptyList(); private var jumps = 0; private var timer: Job? = null
     private var pretended: Long? = null
+    private var known: Pair<String, AudioCopy>? = null; private var watching: Job? = null
 
     /** The place in the whole book. */
     val positionMs: Long get() = pretended ?: controller?.let { (starts.getOrNull(it.currentMediaItemIndex) ?: 0) + it.currentPosition } ?: 0
@@ -56,7 +58,12 @@ class Listening(private val context: Context, private val library: Library, priv
     }
 
     private fun with(block: (MediaController) -> Unit) { controller?.let(block) ?: run { waiting += block; connect() } }
-    private fun know(book: Book) { starts = book.audio!!.parts.indices.map(book.audio::startOf) }
+    private fun know(book: Book) {
+        val audio = book.audio ?: return
+        starts = audio.parts.indices.map(audio::startOf); known = book.id to audio
+        // When its files are deleted or replaced, there's nothing left to play from.
+        if (watching == null) watching = scope.launch { library.books.collect { all -> known?.let { (id, a) -> if (all != null && all.none { it.id == id && it.audio == a }) { known = null; if (state.value.book == id) stop() } } } }
+    }
 
     /** Plays [book] from [atMs], or on where you were. */
     fun play(book: Book, atMs: Long? = null) {

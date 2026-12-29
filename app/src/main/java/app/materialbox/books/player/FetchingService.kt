@@ -29,7 +29,8 @@ class FetchingService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW))
         val fetching = (application as BooksApp).container.fetching
-        ServiceCompat.startForeground(this, ID, notification(this, fetching.state.value.values), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        // Refused once Android's hours for today are used up: then it goes on for as long as the app is open.
+        try { ServiceCompat.startForeground(this, ID, notification(this, fetching.state.value.values), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) } catch (_: IllegalStateException) { return stopSelf() }
         scope.launch {
             var said = 0L
             fetching.state.collect { all ->
@@ -46,8 +47,8 @@ class FetchingService : Service() {
 
     companion object {
         private const val CHANNEL = "downloads"; private const val ID = 2
-        /** Android may refuse when the app just left the screen; then it goes on for as long as the app is open. */
-        fun start(context: Context) { runCatching { context.startForegroundService(Intent(context, FetchingService::class.java)) } }
+        /** Not startForegroundService: that ends the app when the service isn't allowed to show itself after all. */
+        fun start(context: Context) { runCatching { context.startService(Intent(context, FetchingService::class.java)) } }
 
         private fun notification(context: Context, busy: Collection<Fetch>) = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(busy.singleOrNull()?.let { "Downloading ${it.title}" } ?: "Downloading ${busy.size} books")

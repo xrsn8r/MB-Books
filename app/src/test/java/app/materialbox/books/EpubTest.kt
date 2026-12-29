@@ -47,6 +47,15 @@ class EpubTest {
         for (p in 0 until b.length) { val k = b.blocks[b.blockAt(p)]; assertTrue(p in k.at until k.at + k.length); assertTrue(p in b.chapters[b.chapterAt(p)].let { it.from until it.to }) }
     }
 
+    @Test fun aChapterInOneParagraph() {
+        val words = (1..9000).joinToString(" ") { if (it % 100 == 0) "line$it<br/>" else "word$it" }
+        val items = """<item id="a" href="a.xhtml" media-type="application/xhtml+xml"/>"""
+        val b = Epub(Books.zip("META-INF/container.xml" to Books.CONTAINER, "OEBPS/book.opf" to Books.opf(items, """<itemref idref="a"/>"""), "OEBPS/a.xhtml" to "<body><p>$words <b>the end</b></p></body>")).read()
+        assertTrue(b.blocks.size > 10 && b.blocks.all { it.text.length <= 4000 }); b.blocks.zipWithNext { x, y -> assertEquals(x.at + x.length, y.at) }
+        assertEquals((1..9000).map { if (it % 100 == 0) "line$it" else "word$it" } + listOf("the", "end"), b.blocks.joinToString("") { it.text }.split(Regex("\\s+")).filter { it.isNotEmpty() })
+        b.blocks.last().let { l -> assertEquals("the end", l.styles.single().let { l.text.substring(it.from, it.to) }) }
+    }
+
     @Test fun newerTableAndNone() {
         val items = """<item id="n" href="n.xhtml" properties="nav" media-type="application/xhtml+xml"/><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b.xhtml" media-type="application/xhtml+xml"/>"""
         val pages = arrayOf<Pair<String, Any>>("META-INF/container.xml" to Books.CONTAINER, "OEBPS/book.opf" to Books.opf(items, """<itemref idref="a"/><itemref idref="b"/>"""), "OEBPS/a.xhtml" to "<p>Title page</p>", "OEBPS/b.xhtml" to "<h2>Home</h2><p>Text</p>")

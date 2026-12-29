@@ -57,7 +57,7 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
 
     init {
         scope.launch { prefs.get(); prefs.value.collect { p -> if (p != null) { find.key = p.googleKey; find.order = p.sources } } }
-        scope.launch { library.load(); addons.load(); picks.load() }
+        scope.launch { library.load(); library.tidy(); addons.load(); picks.load() }
     }
 
     /** Books opened from another app. */

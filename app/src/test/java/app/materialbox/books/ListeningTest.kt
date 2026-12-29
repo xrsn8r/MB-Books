@@ -70,6 +70,11 @@ class ListeningTest {
         listening.seekTo(149_000); listening.toggle(); until("finished") { book().shelf == ShelfKind.FINISHED }
     }
 
+    @Test fun stopsWhenItsFilesGo() {
+        listening.play(book()); until("plays") { listening.now.value.playing }
+        container.scope.launch { container.library.removeFiles(id, true) }; until("stopped") { listening.now.value.book == null && !listening.now.value.playing }
+    }
+
     @Test fun stopsAtTheEndOfAChapter() {
         listening.play(book(), 68_500); until("plays") { listening.now.value.playing }
         listening.sleep(Sleep.ChapterEnd(70_000)); until("asleep") { listening.sleep.value == null && !listening.now.value.playing }

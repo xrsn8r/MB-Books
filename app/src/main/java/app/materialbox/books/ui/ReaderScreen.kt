@@ -125,7 +125,7 @@ fun ReaderScreen(id: String, at: Int?, onBack: () -> Unit, onListen: (Book) -> U
     val books by app.library.books.collectAsLive(); val book = books?.firstOrNull { it.id == id }
     val prefs by app.prefs.value.collectAsLive(); val reading = prefs?.reading ?: Reading()
     val epub = remember(id) { mutableStateOf<Epub?>(null) }
-    val text by produceState<Result<BookText>?>(null, id, book?.text?.file) {
+    val text by produceState<Result<BookText>?>(null, id, book?.text) {
         val copy = book?.text ?: return@produceState
         value = withContext(Dispatchers.IO) { attempt { Epub(app.library.file(id, false, copy.file)).also { epub.value = it }.read() } }
     }
@@ -136,7 +136,7 @@ fun ReaderScreen(id: String, at: Int?, onBack: () -> Unit, onListen: (Book) -> U
         when {
             books != null && book?.text == null -> Nothing("This book isn't here", "It was removed from this phone.", Modifier.align(Alignment.Center)) { PillButton("Back", null, bright = true, onClick = onBack) }
             text?.isFailure == true || open?.blocks?.isEmpty() == true -> Nothing("This book can't be opened", text?.exceptionOrNull()?.message ?: "There's no text in it.", Modifier.align(Alignment.Center)) { PillButton("Back", null, bright = true, onClick = onBack) }
-            open != null && book != null -> Reader(book, open, epub.value!!, at, reading, colours, onBack, onListen)
+            open != null && book != null -> key(open) { Reader(book, open, epub.value!!, at, reading, colours, onBack, onListen) }
             else -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = colours.accent)
         }
     }
@@ -154,8 +154,8 @@ private fun Reader(book: Book, text: BookText, epub: Epub, at: Int?, reading: Re
     var held by remember { mutableStateOf<Highlight?>(null) }
     var sheet by remember { mutableStateOf<String?>(null) }
     val typesetter = typesetterFor(text, epub)
-    fun jump(to: Int) { place = to.coerceIn(0, maxOf(text.length - 1, 0)); opened++; scope.launch { app.library.read(book.id, place) } }
-    fun saw(from: Int, to: Int) { place = from; scope.launch { app.library.read(book.id, from, to) } }
+    fun jump(to: Int) { place = to.coerceIn(0, maxOf(text.length - 1, 0)); opened++; app.scope.launch { app.library.read(book.id, place) } }
+    fun saw(from: Int, to: Int) { place = from; app.scope.launch { app.library.read(book.id, from, to) } }
     fun clear() { chosen = null; asked = false; held = null }
     HideSystemBars(!bar); KeepAwake()
     BackHandler(chosen != null || held != null) { clear() }
@@ -190,15 +190,15 @@ private fun Reader(book: Book, text: BookText, epub: Epub, at: Int?, reading: Re
             ReaderBar(book, text, place, chapter, { sheet = it }, {
                 val copy = book.text; val audio = book.audio
                 if (copy != null && audio != null) { app.listening.play(book, SamePlace.inAudio(place, copy, audio)); onListen(book) } else sheet = "audio"
-            }) { scope.launch { app.library.change(book.id) { b -> val here = b.bookmarks.filter { pageOf(it) == pageOf(place) }; b.copy(bookmarks = if (here.isEmpty()) (b.bookmarks + place).sorted() else b.bookmarks - here.toSet()) } } }
+            }) { app.scope.launch { app.library.change(book.id) { b -> val here = b.bookmarks.filter { pageOf(it) == pageOf(place) }; b.copy(bookmarks = if (here.isEmpty()) (b.bookmarks + place).sorted() else b.bookmarks - here.toSet()) } } }
         }
         val c = chosen; val h = held
         AnimatedVisibility(asked && c != null || h != null, Modifier.align(Alignment.BottomCenter), enter = slideInVertically { it } + fadeIn(), exit = fadeOut()) {
             val from = c?.from ?: h?.from ?: 0; val to = c?.to ?: h?.to ?: 0; val words = remember(from, to) { text.words(from, to) }
             val clipboard = LocalClipboard.current; val context = LocalContext.current
             Row(Modifier.navigationBarsPadding().padding(14.dp).frosted(null, CircleShape).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (h == null) PillButton("Highlight", null, bright = true) { scope.launch { app.library.change(book.id) { b -> b.copy(highlights = b.highlights.marked(Highlight(from, to, words, System.currentTimeMillis())) { a, z -> text.words(a, z) }) } }; clear() }
-                else PillButton("Remove", null, bright = true) { scope.launch { app.library.change(book.id) { b -> b.copy(highlights = b.highlights - h) } }; clear() }
+                if (h == null) PillButton("Highlight", null, bright = true) { app.scope.launch { app.library.change(book.id) { b -> b.copy(highlights = b.highlights.marked(Highlight(from, to, words, System.currentTimeMillis())) { a, z -> text.words(a, z) }) } }; clear() }
+                else PillButton("Remove", null, bright = true) { app.scope.launch { app.library.change(book.id) { b -> b.copy(highlights = b.highlights - h) } }; clear() }
                 PillButton("Copy", null) { scope.launch { clipboard.setClipEntry(ClipData.newPlainText("Quote", words).toClipEntry()) }; clear() }
                 PillButton("Share", null) { runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "“$words”\n${book.info.title}${book.info.author?.let { ", $it" }.orEmpty()}"), null)) }; clear() }
             }

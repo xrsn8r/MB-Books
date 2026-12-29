@@ -64,6 +64,13 @@ class Library(dir: File, scope: CoroutineScope, private val now: () -> Long = Sy
     val books: StateFlow<List<Book>?> = store.value.map { it?.books }.stateIn(scope, SharingStarted.Eagerly, null)
 
     suspend fun load() = store.get().books
+
+    /** For when the app starts: clears what a download left when the app was closed halfway, and puts back what it hadn't replaced yet. */
+    suspend fun tidy() = withContext(Dispatchers.IO) {
+        files.listFiles().orEmpty().flatMap { it.listFiles().orEmpty().toList() }.forEach { f ->
+            if (f.name.endsWith(".old")) { val at = File(f.path.removeSuffix(".old")); if (at.exists()) f.deleteRecursively() else f.renameTo(at) } else if (f.name.endsWith(".new")) f.deleteRecursively()
+        }
+    }
     suspend fun book(id: String) = store.get().books.firstOrNull { it.id == id }
 
     /** Adds a book, or finds the one that's already there. */

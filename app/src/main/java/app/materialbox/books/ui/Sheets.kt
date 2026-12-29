@@ -1,8 +1,12 @@
 package app.materialbox.books.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +16,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -21,9 +29,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.materialbox.books.data.Language
+import app.materialbox.books.data.Languages
 import app.materialbox.books.data.Paper
 import app.materialbox.books.data.Reading
 import app.materialbox.books.data.ReadingFont
@@ -93,3 +108,28 @@ fun SpeedSheet(now: Float, onClose: () -> Unit, onSet: (Float) -> Unit) = GlassS
 }
 
 fun speedText(s: Float) = "%.2f".format(java.util.Locale.US, s).trimEnd('0').trimEnd('.') + "×"
+
+/** Which languages copies of books may be in. */
+@Composable
+fun LanguagesSheet(l: Languages, onClose: () -> Unit, onChange: ((Languages) -> Languages) -> Unit) = GlassSheet(onClose, full = true) {
+    SheetTitle("Languages")
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        SmallHeading("Only these, for audiobooks", Modifier.padding(bottom = 4.dp))
+        Text(if (l.audioOnly.isEmpty()) "Choose one or more. Now they can be in any." else "Audiobooks in other languages stay hidden.", Modifier.padding(horizontal = 28.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
+        Tongues(l.audioOnly, "Only audiobooks in") { t -> onChange { it.copy(audioOnly = it.audioOnly.flip(t)) } }
+        if (l.audioOnly.isNotEmpty()) Line("Also hide those that don't say", "Many audiobooks don't mention their language", Modifier.padding(horizontal = 6.dp)) { Toggle(l.strict, "Also hide those that don't say") { on -> onChange { it.copy(strict = on) } } }
+        SmallHeading("Hide these", Modifier.padding(top = 22.dp, bottom = 4.dp))
+        Text(if (l.audioOnly.isEmpty()) "For books and audiobooks." else "For books. What you chose above decides for audiobooks.", Modifier.padding(horizontal = 28.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
+        Tongues(l.hidden, "Hide") { t -> onChange { it.copy(hidden = it.hidden.flip(t)) } }
+    }
+}
+private fun Set<Language>.flip(l: Language) = if (l in this) this - l else this + l
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Tongues(chosen: Set<Language>, what: String, onFlip: (Language) -> Unit) = FlowRow(Modifier.padding(24.dp, 12.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+    Language.entries.sortedBy { it.title }.forEach { t ->
+        val on = t in chosen
+        Box(Modifier.height(42.dp).clip(CircleShape).background(if (on) ink else veil).toggleable(on, role = Role.Checkbox) { onFlip(t) }.semantics { contentDescription = "$what ${t.title}" }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) { Text(t.title, style = MaterialTheme.typography.labelLarge, color = if (on) paper else ink) }
+    }
+}

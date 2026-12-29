@@ -119,8 +119,8 @@ fun BookScreen(given: BookInfo, onBack: () -> Unit) {
                 Column(Modifier.padding(24.dp, 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { if (facts.isNotEmpty()) Text(facts, style = MaterialTheme.typography.titleSmall, color = quiet); Text(info.about ?: "Nobody has written about this one yet.", style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp), color = ink.copy(alpha = 0.88f)) }
             }
             Part.COPIES -> item {
-                book?.text?.let { t -> Line("Book", "EPUB · ${size(t.bytes)} · ${t.from}", Modifier.padding(horizontal = 6.dp), start = { Icon(ReadIcon, null, tint = quiet) }) { RoundButton(Icons.Rounded.Delete, "Delete the book's file") { scope.launch { app.library.removeFiles(book.id, false) } } } }
-                book?.audio?.let { a -> Line("Audiobook", "${spoken(a.lengthMs)} · ${size(a.bytes)} · ${a.from}", Modifier.padding(horizontal = 6.dp), start = { Icon(ListenIcon, null, tint = quiet) }) { RoundButton(Icons.Rounded.Delete, "Delete the audiobook's files") { scope.launch { if (now.book == book.id) app.listening.stop(); app.library.removeFiles(book.id, true) } } } }
+                book?.text?.let { t -> Line("Book", "EPUB · ${size(t.bytes)} · ${t.from}", Modifier.padding(horizontal = 6.dp), start = { Icon(ReadIcon, null, tint = quiet) }) { RoundButton(Icons.Rounded.Delete, "Delete the book's file") { app.scope.launch { app.library.removeFiles(book.id, false) } } } }
+                book?.audio?.let { a -> Line("Audiobook", "${spoken(a.lengthMs)} · ${size(a.bytes)} · ${a.from}", Modifier.padding(horizontal = 6.dp), start = { Icon(ListenIcon, null, tint = quiet) }) { RoundButton(Icons.Rounded.Delete, "Delete the audiobook's files") { app.scope.launch { if (now.book == book.id) app.listening.stop(); app.library.removeFiles(book.id, true) } } } }
                 Box(Modifier.padding(24.dp, 14.dp)) { PillButton("Find another copy", Icons.Rounded.Search) { choosing = false } }
             }
             Part.SIMILAR -> item {
@@ -135,8 +135,8 @@ fun BookScreen(given: BookInfo, onBack: () -> Unit) {
     choosing?.let { CopiesSheet(info, it) { choosing = null } }
     if (more) GlassSheet({ more = false }) { close ->
         SheetTitle(info.title)
-        ShelfKind.entries.forEach { k -> Choice(when (k) { ShelfKind.READING -> "Reading"; ShelfKind.WANT -> "Want to read"; ShelfKind.FINISHED -> "Finished" }, null, book?.shelf == k) { scope.launch { val id = app.library.add(info, k).id; app.library.change(id) { it.copy(shelf = k) } }; close() } }
-        if (book != null) Line("Remove from library", if (book.here) "Also deletes its files from this phone" else null, Modifier.padding(horizontal = 6.dp), { scope.launch { if (now.book == book.id) app.listening.stop(); listOf(true, false).forEach { app.fetching.forget(app.fetching.key(book.id, it)) }; app.library.remove(book.id) }; close() }) { Icon(Icons.Rounded.Delete, null, tint = quiet) }
+        ShelfKind.entries.forEach { k -> Choice(when (k) { ShelfKind.READING -> "Reading"; ShelfKind.WANT -> "Want to read"; ShelfKind.FINISHED -> "Finished" }, null, book?.shelf == k) { app.scope.launch { val id = app.library.add(info, k).id; app.library.change(id) { it.copy(shelf = k) } }; close() } }
+        if (book != null) Line("Remove from library", if (book.here) "Also deletes its files from this phone" else null, Modifier.padding(horizontal = 6.dp), { app.scope.launch { if (now.book == book.id) app.listening.stop(); listOf(true, false).forEach { app.fetching.forget(app.fetching.key(book.id, it)) }; app.library.remove(book.id) }; close() }) { Icon(Icons.Rounded.Delete, null, tint = quiet) }
         Spacer(Modifier.height(16.dp))
     }
 }

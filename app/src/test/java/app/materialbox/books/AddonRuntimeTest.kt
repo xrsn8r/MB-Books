@@ -85,6 +85,14 @@ class AddonRuntimeTest {
         assertNull(runtime().call("__cinderExport = {}", memory, "go"))
     }
 
+    @Test fun anEndlessAddonHoldsNobodyUp() = runBlocking {
+        val script = "__cinderExport = { go() { for (;;) {} } }"; val began = System.nanoTime()
+        try { runtime().call(script, memory, "go", patienceMs = 500); fail() } catch (e: AddonException) { assertTrue(e.message!!, "too long" in e.message!!) }
+        assertTrue("It goes on in the background", Thread.getAllStackTraces().keys.none { it.name == "addon" })
+        assertTrue((System.nanoTime() - began) / 1e9 < 10)
+        assertEquals("fine", value("return 'fine'")!!.jsonPrimitive.content)
+    }
+
     @Test fun staysInside() {
         assertEquals("""["undefined","undefined","undefined","undefined","undefined","undefined"]""", value("return [typeof require, typeof process, typeof fetch, typeof java, typeof __fetch, typeof __store]").toString())
         // The home network is closed until its address is in the addon's settings.
