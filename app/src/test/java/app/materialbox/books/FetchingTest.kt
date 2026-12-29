@@ -1,5 +1,9 @@
 package app.materialbox.books
 
+import app.materialbox.books.data.Prefs
+import app.materialbox.books.ai.AiModel
+import app.materialbox.books.ai.OpenRouter
+import app.materialbox.books.ai.Sorter
 import app.materialbox.books.data.Volumes
 import app.materialbox.books.data.Volume
 import app.materialbox.books.addons.Addons
@@ -41,6 +45,8 @@ class FetchingTest {
     @Volatile private var cutOnce = true
     @Volatile private var polls = 0
     @Volatile private var series = false
+    @Volatile private var vague = false
+    @Volatile private var said = ""
     @Volatile private var busy = 2
     private val server: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         executor = java.util.concurrent.Executors.newCachedThreadPool()
@@ -54,6 +60,8 @@ class FetchingTest {
                 at == "/b.epub" -> epub; at == "/page" -> "<html>Log in".toByteArray()
                 at.endsWith(".mp3") -> mp3(at[1].digitToInt())
                 at == "/torrents/createtorrent" -> json("""{"torrent_id":7}""")
+                at == "/chat/completions" -> """{"choices":[{"finish_reason":"stop","message":{"content":"$said"}}]}""".toByteArray()
+                at == "/torrents/mylist" && vague -> json("""{"id":7,"cached":true,"files":[{"id":4,"name":"Tide Series/02.mp3","size":90000000},{"id":2,"name":"Tide Series/01.mp3","size":90000000}]}""")
                 at == "/torrents/mylist" && series -> json("""{"id":7,"cached":true,"files":[{"id":4,"name":"Tide Books 1-2/Tide 2 - Low Water.m4b","size":900000000},{"id":2,"name":"Tide Books 1-2/Tide 1 - Night Ferry.m4b","size":900000000}]}""")
                 at == "/torrents/mylist" -> json("""{"id":7,"cached":${++polls > 0},"files":[{"id":1,"name":"B/Book 10.mp3","size":5},{"id":2,"name":"B/Book 9.mp3","size":5},{"id":3,"name":"B/read me.txt","size":5}]}""")
                 at == "/torrents/requestdl" -> json("\"$home/${if ("file_id=2" in x.requestURI.query) 4 else 5}.mp3\"")
@@ -72,7 +80,7 @@ class FetchingTest {
     private val home: String = "http://127.0.0.1:${server.address.port}"
     private val dir = Files.createTempDirectory("fetch").toFile(); private val scope = CoroutineScope(Dispatchers.Default); private val http = OkHttpClient()
     private val library = Library(dir, scope); private val addons = Addons(dir, http); private var allowed = true
-    private val fetching = Fetching(library, addons, TorBox(http, home) { "t" }, http, AudioProbe { 60_000L to null }, scope, mayLoad = { allowed })
+    private val fetching = Fetching(library, addons, TorBox(http, home) { "t" }, http, AudioProbe { 60_000L to null }, scope, mayLoad = { allowed }, sorter = Sorter(OpenRouter(http, home)) { Prefs(aiKey = "k", aiModel = AiModel("m", "M")) })
     @After fun stop() = server.stop(0)
 
     private fun copy(id: String, audio: Boolean = false, title: String = "Night Ferry", author: String? = "Ivy Lane", format: String? = null) = Copy("s", "Shelf", id, title, author, null, null, format, null, audio, JsonObject(mapOf("id" to JsonPrimitive(id))))
@@ -130,6 +138,16 @@ class FetchingTest {
         fetching.choose(key, all) { _, _ -> null }; withTimeout(20_000) { fetching.state.first { it.isEmpty() } }
         val books = library.load(); assertEquals(listOf("Night Ferry", "Low Water"), books.map { it.info.title }); assertEquals(b.id, books[0].id)
         assertTrue(books.all { it.audio!!.parts.size == 1 && it.info.author == "Ivy Lane" })
+    }
+
+    @Test fun unclearNamesAreSortedByItself() = runBlocking {
+        series = true; vague = true; if (addons.load().books.isEmpty()) addons.browse(home).let { (r, a) -> addons.install(r.url, a.single()) }
+        val b = library.add(BookInfo("Night Ferry", "Ivy Lane")); val key = fetching.key(b.id, true)
+        said = "busy"; fetching.get(b, copy("magnet", true)); withTimeout(20_000) { fetching.state.first { it.isNotEmpty() }; fetching.state.first { it.isEmpty() } }
+        assertEquals(2, library.book(b.id)!!.audio!!.parts.size)
+        said = """{\"books\":[{\"title\":\"Night Ferry\",\"number\":1,\"files\":\"1\"},{\"title\":\"Low Water\",\"number\":2,\"files\":\"2\"}]}"""
+        fetching.get(b, copy("magnet", true)); val all = withTimeout(20_000) { fetching.state.first { it[key]?.volumes?.isNotEmpty() == true } }.getValue(key).volumes
+        assertEquals(listOf("Night Ferry", "Low Water"), all.map { it.title })
     }
 
     @Test fun whichFilesAreBooks() {

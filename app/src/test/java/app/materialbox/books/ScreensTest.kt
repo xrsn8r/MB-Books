@@ -1,5 +1,6 @@
 package app.materialbox.books
 
+import app.materialbox.books.ai.AiModel
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertTrue
 import app.materialbox.books.addons.Copy
@@ -66,7 +67,13 @@ class ScreensTest : Pages() {
         show(); tap("More about Night Ferry")
         run { container.fetching.get(book(), Copy("text", "My server", "1", "Tide, books 1 - 5", null, null, null, "m4b", null, true, kotlinx.serialization.json.JsonObject(emptyMap()))) }
         until("asks ${container.fetching.state.value.values}") { compose.onAllNodesWithText("5 books in this copy").fetchSemanticsNodes().isNotEmpty() }; settle(20)
-        compose.onNodeWithText("Get 1 book").assertExists(); press("Low Water"); compose.onNodeWithText("Get 2 books").assertExists(); shot("volumes", true)
+        compose.onNodeWithText("Get 1 book").assertExists()
+        // The AI is asked with the names only, and what it says takes the place of the list.
+        compose.onNodeWithText("Sort with AI").assertDoesNotExist(); run { container.prefs.update { it.copy(aiKey = "made-up", aiModel = AiModel("m/small", "Small")) } }; settle()
+        answer = "Sorry"; press("Sort with AI"); until("says why") { compose.onAllNodesWithText("The model's answer couldn't be read. Try again, or choose another model.").fetchSemanticsNodes().isNotEmpty() }; compose.onNodeWithText("5 books in this copy").assertExists()
+        answer = """{"books":[{"title":"Night Ferry","number":1,"files":"1"},{"title":"Low Water","number":2,"files":"2"},{"title":"The Far Shore","number":3,"files":"3-5"}]}"""; press("Sort with AI")
+        until("sorted") { compose.onAllNodesWithText("3 books in this copy").fetchSemanticsNodes().isNotEmpty() }; assertTrue("Tide 4 - Paper Boats.m4b" in asked.last() && home !in asked.last())
+        press("Low Water"); compose.onNodeWithText("Get 2 books").assertExists(); shot("volumes", true)
         press("Get 2 books"); until("started") { container.library.books.value!!.any { it.info.title == "Low Water" } }
         assertTrue(container.fetching.state.value.values.all { it.volumes.isEmpty() })
     }
@@ -78,6 +85,11 @@ class ScreensTest : Pages() {
         show(); container.scope.launch { container.opened.emit(uri) }; val before = container.library.books.value!!.size
         until("added") { container.library.books.value!!.size > before || container.library.books.value!!.any { it.text?.from == "Your files" } }
         until("shown") { compose.onAllNodesWithText("Read").fetchSemanticsNodes().isNotEmpty() || compose.onAllNodesWithText("Keep reading").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun keySyncPage() {
+        fill(); show(); tap("Settings")
+        see("Sync the key"); shot("settings-sync"); press("Sync the key"); compose.onNodeWithText("Uses the key from MaterialBox", substring = true).assertExists(); shot("key-sync", true)
     }
 
     @Test fun libraryAndSearch() {

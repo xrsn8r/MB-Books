@@ -130,7 +130,7 @@ class Picks(dir: File, private val router: OpenRouter, private val details: Deta
     internal data class Raw(val title: String, val author: String?, val reason: String)
 
     companion object {
-        const val PRIVACY = "Each time, the titles and authors in your library, the ones you turned down and what you write here go to OpenRouter and the maker of the model. Your highlights, files and other keys never do."
+        const val PRIVACY = "Each time, the titles and authors in your library, the ones you turned down and what you write here go to OpenRouter and the maker of the model. When a download with several books needs sorting, its file names go there too. Your highlights, files and other keys never do."
         private const val COUNT = 16; private const val MOST = 14; private const val MAX_DECLINED = 100
         private const val HOUR = 3_600_000L; private const val DAY = 24 * HOUR
 

@@ -1,5 +1,7 @@
 package app.materialbox.books
 
+import app.materialbox.books.sync.KeySync
+import app.materialbox.books.ai.Sorter
 import android.app.Application
 import android.content.Context
 import android.media.MediaMetadataRetriever
@@ -49,15 +51,18 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     val addons = Addons(dir, http)
     val find = details ?: Details(http)
     val genres = Genres(dir, find)
-    val picks = Picks(dir, OpenRouter(http, aiBase), find, library, prefs, scope)
+    private val router = OpenRouter(http, aiBase)
+    val picks = Picks(dir, router, find, library, prefs, scope)
     val torBox = TorBox(http, torBoxBase) { prefs.value.value?.torBox }
-    val fetching = Fetching(library, addons, torBox, http, AudioProbe(::look), scope, mayLoad = { prefs.value.value?.wifiOnly != true || !metered() }, onStart = { FetchingService.start(app) })
+    val fetching = Fetching(library, addons, torBox, http, AudioProbe(::look), scope, mayLoad = { prefs.value.value?.wifiOnly != true || !metered() }, onStart = { FetchingService.start(app) }, sorter = Sorter(router) { prefs.value.value })
+    val keySync = KeySync(http, File(dir, "sync.json"), prefs, scope, "MB Books on ${android.os.Build.MODEL}")
     val listening = Listening(app, library, scope) { it.speed ?: prefs.value.value?.speed ?: 1f }
     val updates by lazy { Updates(app, http, scope) }
 
     init {
         scope.launch { prefs.get(); prefs.value.collect { p -> if (p != null) { find.key = p.googleKey; find.order = p.sources } } }
         scope.launch { library.load(); library.tidy(); addons.load(); picks.load() }
+        keySync.start()
     }
 
     /** Books opened from another app. */

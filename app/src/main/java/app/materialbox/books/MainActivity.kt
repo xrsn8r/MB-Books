@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); open(intent) }
-    override fun onResume() { super.onResume(); if (!isFinishing) app.updates.appOpened() }
+    override fun onResume() { super.onResume(); if (!isFinishing) { app.updates.appOpened(); app.keySync.appOpened() } }
 
     private fun open(intent: Intent) {
         val uri = intent.data?.takeIf { intent.action == Intent.ACTION_VIEW } ?: return

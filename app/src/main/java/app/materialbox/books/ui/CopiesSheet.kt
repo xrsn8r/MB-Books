@@ -1,5 +1,6 @@
 package app.materialbox.books.ui
 
+import app.materialbox.common.attempt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -117,8 +118,9 @@ private fun BestCard(c: Copy, onGet: () -> Unit) = Row(Modifier.padding(horizont
 /** The books in a copy that has several. */
 @Composable
 fun VolumesSheet(info: BookInfo, f: Fetch, onClose: () -> Unit) = GlassSheet(onClose, full = true) { close ->
-    val app = LocalAppContainer.current; val all = f.volumes
+    val app = LocalAppContainer.current; val all = f.volumes; val prefs by app.prefs.value.collectAsLive()
     var chosen by remember(all) { mutableStateOf(setOfNotNull(Volumes.wanted(all, info.title))) }
+    var sorting by remember { mutableStateOf(false) }; var wrong by remember { mutableStateOf<String?>(null) }; val scope = rememberCoroutineScope()
     fun get(v: List<Volume>) { app.scope.launch { app.fetching.choose(app.fetching.key(f.book, f.audio), v) { t, a -> app.find.find(t, a) } }; close() }
     SheetTitle("${all.size} books in this copy")
     Text("Only the ones you choose are downloaded.", Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
@@ -129,6 +131,9 @@ fun VolumesSheet(info: BookInfo, f: Fetch, onClose: () -> Unit) = GlassSheet(onC
                 Box(Modifier.size(30.dp).background(if (on) ink else veil, CircleShape), contentAlignment = Alignment.Center) { if (on) Icon(Icons.Rounded.Check, "Chosen", Modifier.size(19.dp), tint = paper) }
             }
         }
+        if (prefs?.aiKey != null && prefs?.aiModel != null) item { Line(if (sorting) "Sorting…" else "Sort with AI", wrong ?: "When these aren't the right books", Modifier.padding(horizontal = 6.dp), {
+            if (!sorting) { sorting = true; wrong = null; scope.launch { attempt { app.fetching.sort(app.fetching.key(f.book, f.audio)) }.onFailure { wrong = (it as? java.io.IOException)?.message ?: "That didn't work. Try again." }; sorting = false } }
+        }) }
         if (f.audio) item { Line("It's one audiobook", "Keep all of it together", Modifier.padding(horizontal = 6.dp), { get(listOf(Volume(info.title, null, all.flatMap { it.files }))) }) }
     }
     Row(Modifier.padding(18.dp, 14.dp, 18.dp, 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

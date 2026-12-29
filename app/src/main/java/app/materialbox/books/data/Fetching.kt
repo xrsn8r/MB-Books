@@ -41,7 +41,7 @@ fun interface AudioProbe { fun look(file: File): Pair<Long, String?>? }
  */
 class Fetching(
     private val library: Library, private val addons: Addons, private val torBox: TorBox, http: OkHttpClient, private val probe: AudioProbe, private val scope: CoroutineScope,
-    /** Whether it may use this connection. */ private val mayLoad: () -> Boolean = { true }, /** Keeps the app going in the background meanwhile. */ private val onStart: () -> Unit = {},
+    /** Whether it may use this connection. */ private val mayLoad: () -> Boolean = { true }, /** Keeps the app going in the background meanwhile. */ private val onStart: () -> Unit = {}, /** For collections with names the app can't make sense of. */ private val sorter: app.materialbox.books.ai.Sorter? = null,
 ) {
     private val http = http.newBuilder().readTimeout(java.time.Duration.ofSeconds(40)).build()
     private val now = MutableStateFlow<Map<String, Fetch>>(emptyMap())
@@ -58,11 +58,23 @@ class Fetching(
         start(book, copy, { get(book, copy) }) {
             val found = addons.resolve(copy)
             found.files.ifEmpty {
-                val (id, files) = torBox(found.debrid, copy.audio, key); val volumes = Volumes.split(files, copy.audio, book.info.author)
+                val (id, files) = torBox(found.debrid, copy.audio, key); val told = Volumes.split(files, copy.audio, book.info.author)
+                val volumes = if (told.size > 1 || !copy.audio || sorter?.ready != true || !Volumes.unsure(files)) told else {
+                    show(key) { it.copy(step = "Sorting the books", part = null) }
+                    // Without an answer it's one book, as the names say.
+                    attempt { sorter.sort(files, book.info.author) }.getOrDefault(told).also { show(key) { f -> f.copy(step = "Downloading") } }
+                }
                 if (volumes.size > 1) { collections[key] = Collection(id, book, copy); throw Several(volumes) }
                 links(id, if (copy.audio) files else files.sortedByDescending { it.size }.take(1))
             }
         }
+    }
+
+    /** Has the AI sort them again. Throws in words that say what's wrong. */
+    suspend fun sort(key: String) {
+        val c = collections[key] ?: return; val files = now.value[key]?.volumes?.flatMap { it.files }?.sortedWith(compareBy(InOrder) { it.name }) ?: return
+        val all = sorter!!.sort(files, c.book.info.author); if (all.size < 2) throw IOException("The AI thinks this is one book.")
+        now.update { m -> m[key]?.takeIf { it.volumes.isNotEmpty() }?.let { m + (key to it.copy(volumes = all)) } ?: m }
     }
 
     /** Gets [chosen] from a copy with several books, each as a book of its own. The one you looked for stays the one it was. */

@@ -1,5 +1,10 @@
 package app.materialbox.books
 
+import org.junit.Assert.fail
+import kotlinx.coroutines.runBlocking
+import app.materialbox.books.data.Volumes
+import app.materialbox.books.data.TorBox
+import app.materialbox.books.ai.Sorter
 import android.app.Application
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
@@ -92,5 +97,16 @@ class PicksTest : Pages() {
         compose.onNode(isDialog()).performTouchInput { down(Offset(width / 2f, 60f)); up() }; settle(30)
         compose.onNodeWithText("Connected to every addon that needs it").assertExists(); compose.onNodeWithText("Books and audiobooks · through TorBox").assertExists(); shot("addons-torbox")
         press("Connected to every addon that needs it"); settle(20); assertEquals(1, compose.onAllNodes(isDialog()).fetchSemanticsNodes().size)
+    }
+
+    @Test fun sortingFiles() = runBlocking {
+        val files = List(6) { TorBox.RemoteFile(it.toLong(), "x/$it.mp3", 1) }; fun of(a: String) = Sorter.parse(a, files).map { b -> "${b.title} ${b.number} ${b.files.map { it.id }}" }
+        assertEquals(listOf("A 1 [0, 1, 4]", "B null [2, 3, 5]"), of("""Sure: {"books":[{"title":"A","number":1,"files":"1-2, 5"},{"title":"B","number":null,"files":"3 – 4, 6"}]}"""))
+        // Files it names twice, forgets or makes up.
+        assertEquals(listOf("A 1 [0, 1, 2]", "B 2 [3]", "Other files null [4, 5]"), of("""{"books":[{"title":"A","number":1,"files":"1-3"},{"title":"B","number":2,"files":"2-4, 99, 0"},{"title":"C","number":3,"files":"70-999999"}]}"""))
+        for (bad in listOf("No", """{"books":[]}""", """{"books":[{"title":"A","number":1,"files":"none"}]}""")) try { of(bad); fail(bad) } catch (e: AiException) { }
+        fun big(vararg n: String, mb: Long = 9) = Volumes.unsure(n.mapIndexed { i, x -> TorBox.RemoteFile(i.toLong(), x, mb * 1_000_000) })
+        assertTrue(big("Tide Series/01.mp3", "Tide Series/02.mp3")); assertTrue(big("Tide_Books_1-5/a.mp3", "Tide_Books_1-5/b.mp3")); assertTrue(big("T/1.mp3", "T/2.mp3", mb = 900))
+        assertFalse(big("Night Ferry/01.mp3", "Night Ferry/02.mp3")); assertFalse(big("Series.m4b", mb = 9000))
     }
 }

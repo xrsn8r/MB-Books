@@ -68,7 +68,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(room: Dp) {
     val app = LocalAppContainer.current; val go = LocalGo.current; val saved by app.prefs.value.collectAsLive(); val p = saved ?: return
-    val shelf by app.addons.state.collectAsLive(); val books by app.library.books.collectAsLive(); val update by app.updates.state.collectAsLive()
+    val shelf by app.addons.state.collectAsLive(); val books by app.library.books.collectAsLive(); val update by app.updates.state.collectAsLive(); val synced by app.keySync.state.collectAsLive()
     var asked by rememberSaveable { mutableStateOf<String?>(null) }
     val more: @Composable RowScope.() -> Unit = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = quiet) }
     Backdrop(books?.maxByOrNull { it.opened }?.cover, strength = 0.55f, until = 0.36f)
@@ -83,7 +83,8 @@ fun SettingsScreen(room: Dp) {
             Line("Only download on Wi-Fi", null) { Toggle(p.wifiOnly, "Only download on Wi-Fi") { on -> app.change { it.copy(wifiOnly = on) } } }
         }
         group("Recommendations") {
-            Line("OpenRouter", if (p.aiKey == null) "Books suggested for you, by an AI model you choose" else p.aiModel?.let { "${it.name} · ${it.priceLabel}" } ?: "Choose a model to get started", onClick = { asked = "ai" }, end = more)
+            Line("OpenRouter", if (p.aiKey == null) "Books suggested for you, by an AI model you choose" else p.aiModel?.let { "${it.name} · ${it.priceLabel}" } ?: "Choose a model to get started", onClick = { asked = "ai" }, end = more); CardLine()
+            Line("Sync the key", synced?.let { it.problem ?: if (it.token != null) "Shared with MaterialBox" else null } ?: "Share it with MaterialBox through your sync server", onClick = { asked = "sync" }, end = more)
             if (p.aiKey != null) { CardLine(); Line("What you like", p.likes.ifBlank { "Say it in your own words, besides what's in your library" }, onClick = { asked = "likes" }, end = more); CardLine()
                 Line("Refresh by itself", "At most once a day, when your library has changed") { Toggle(p.aiAuto, "Refresh by itself") { on -> app.change { it.copy(aiAuto = on) } } } }
         }
@@ -108,6 +109,7 @@ fun SettingsScreen(room: Dp) {
         "torbox" -> TorBoxSheet(p.torBox != null) { asked = null }
         "languages" -> LanguagesSheet(p.languages, { asked = null }) { change -> app.change { it.copy(languages = change(it.languages)) } }
         "ai" -> OpenRouterSheet(p) { asked = null }
+        "sync" -> KeySyncSheet { asked = null }
         "likes" -> LikesSheet(p.likes) { asked = null }
         "pages" -> GlassSheet({ asked = null }) { SheetTitle("Pages"); PageSettings(p.reading) { change -> app.change { it.copy(reading = change(it.reading)) } } }
         "speed" -> SpeedSheet(p.speed, { asked = null }) { s -> app.change { it.copy(speed = s) } }

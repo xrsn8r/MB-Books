@@ -20,6 +20,10 @@ object Volumes {
         return named(groups, author)
     }
 
+    /** One book as far as the names tell, though it's called or as big as several. */
+    fun unsure(files: List<TorBox.RemoteFile>) = files.size > 1 && (files.sumOf { it.size } > 1_600_000_000L || files.any { f -> SEVERAL.containsMatchIn(f.name.substringBeforeLast('/', "").replace('_', ' ')) })
+    private val SEVERAL = Regex("""\b(series|collection|complete|trilogy|saga|box ?set|books|(books?|vols?|volumes?)\W*\d+\s*(-|–|to)\s*\d+)\b""", RegexOption.IGNORE_CASE)
+
     private fun groups(files: List<TorBox.RemoteFile>, depth: Int, audio: Boolean): List<Pair<String, List<TorBox.RemoteFile>>> {
         val (loose, inside) = files.partition { it.name.trim('/').split('/').size == depth + 1 }
         val folders = inside.groupBy { it.name.trim('/').split('/')[depth] }

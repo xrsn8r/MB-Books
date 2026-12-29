@@ -63,7 +63,7 @@ fun OpenRouterSheet(p: Prefs, onClose: () -> Unit) {
 
 @Composable
 private fun KeySheet(p: Prefs, onChoose: () -> Unit, onClose: () -> Unit) = GlassSheet(onClose, full = true) { close ->
-    val app = LocalAppContainer.current; val scope = rememberCoroutineScope(); val links = LocalUriHandler.current
+    val app = LocalAppContainer.current; val scope = rememberCoroutineScope(); val links = LocalUriHandler.current; val synced by app.keySync.state.collectAsLive(); val shared = synced?.token != null
     var typed by remember { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }; var problem by remember { mutableStateOf<String?>(null) }
     SheetTitle("OpenRouter")
     Column(Modifier.verticalScroll(rememberScrollState()).imePadding()) {
@@ -72,8 +72,33 @@ private fun KeySheet(p: Prefs, onChoose: () -> Unit, onClose: () -> Unit) = Glas
         if (p.aiKey == null) GlassField(typed, { typed = it; problem = null }, "Paste your key", "Save", secret = true, busy = busy) { busy = true; scope.launch { attempt { app.picks.useKey(typed) }.onSuccess { onChoose() }.onFailure { problem = it.message }; busy = false } }
         else GlassCard(Modifier.padding(horizontal = 18.dp)) { Line("Model", p.aiModel?.let { "${it.name} · ${it.priceLabel}" } ?: "Choose one to get started", onClick = onChoose) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = quiet) } }
         problem?.let { Text(it, Modifier.padding(28.dp, 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
-        Row(Modifier.padding(18.dp, 18.dp)) { if (p.aiKey == null) PillButton("Get a key", null) { links.openUri(OpenRouter.KEYS_URL) } else PillButton("Remove key", null) { app.scope.launch { app.picks.removeKey() }; close() } }
-        Text(Picks.PRIVACY + " The key stays on this phone.", Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
+        Row(Modifier.padding(18.dp, 18.dp)) { if (p.aiKey == null) PillButton("Get a key", null) { links.openUri(OpenRouter.KEYS_URL) } else PillButton(if (shared) "Remove key everywhere" else "Remove key", null) { app.scope.launch { app.picks.removeKey() }; close() } }
+        Text(Picks.PRIVACY + if (shared) " The key is shared with MaterialBox through your sync server." else " The key stays on this phone.", Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
+    }
+}
+
+/** Signing in to the sync server, only for the key. */
+@Composable
+fun KeySyncSheet(onClose: () -> Unit) = GlassSheet(onClose, full = true) { close ->
+    val app = LocalAppContainer.current; val scope = rememberCoroutineScope(); val state by app.keySync.state.collectAsLive(); val busy by app.keySync.busy.collectAsLive(); val s = state ?: return@GlassSheet
+    var address by rememberSaveable(s.server) { mutableStateOf(s.server?.removePrefix("https://").orEmpty()) }; var code by rememberSaveable { mutableStateOf("") }
+    var trying by remember { mutableStateOf(false) }; var problem by remember { mutableStateOf<String?>(null) }
+    SheetTitle("Sync the key")
+    Column(Modifier.verticalScroll(rememberScrollState()).imePadding()) {
+        if (s.token != null) {
+            Text("Your OpenRouter key and model are the same here and in MaterialBox. A change in one reaches the other the next time it's open.", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyLarge, color = quiet)
+            Spacer(Modifier.height(18.dp))
+            GlassCard(Modifier.padding(horizontal = 18.dp)) { Line(s.server.orEmpty().removePrefix("https://"), if (busy) "Syncing…" else s.problem ?: "Up to date. Tap to sync now.", onClick = { if (!busy) app.scope.launch { app.keySync.sync() } }) }
+            Row(Modifier.padding(18.dp, 18.dp)) { PillButton("Sign out", null) { app.scope.launch { app.keySync.signOut() }; close() } }
+        } else {
+            Text("Uses the key from MaterialBox, or gives it yours. In MaterialBox, open Settings → Accounts → Sign in a device to get a code.", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyLarge, color = quiet)
+            Spacer(Modifier.height(18.dp))
+            GlassField(address, { address = it; problem = null }, "Your server's address", null) {}
+            Spacer(Modifier.height(10.dp))
+            GlassField(code, { code = it; problem = null }, "Code", if (address.isBlank()) null else "Sign in", busy = trying) { trying = true; scope.launch { attempt { app.keySync.signIn(address, code) }.onFailure { problem = it.message }; trying = false } }
+            (problem ?: s.problem)?.let { Text(it, Modifier.padding(28.dp, 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+        }
+        Text("Only the key and the model are shared, with every profile on your server. The server can read them, so use one you run yourself.", Modifier.padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 24.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
     }
 }
 
