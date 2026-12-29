@@ -90,4 +90,39 @@ class ListeningTest {
         until("at the next chapter") { listening.positionMs == 70_000L }; until("remembered") { book().heardToMs == 70_000L }
         listening.play(book()); until("plays on") { listening.now.value.playing }
     }
+
+    /** Browsing and playing the way Android Auto does it, in Android's older language. */
+    @Test fun playsInTheCar() {
+        val name = android.content.ComponentName(app, ListeningService::class.java); val old = Intent("android.media.browse.MediaBrowserService").setComponent(name)
+        shadowOf(app).setComponentNameAndServiceForBindServiceForIntent(old, name, service.get().onBind(old))
+        var up = false; lateinit var car: android.media.browse.MediaBrowser
+        car = android.media.browse.MediaBrowser(app, name, object : android.media.browse.MediaBrowser.ConnectionCallback() { override fun onConnected() { up = true } }, null)
+        car.connect(); until("connected") { up }
+        fun list(id: String): List<android.media.browse.MediaBrowser.MediaItem> { var got: List<android.media.browse.MediaBrowser.MediaItem>? = null; val follow = object : android.media.browse.MediaBrowser.SubscriptionCallback() { override fun onChildrenLoaded(p: String, c: MutableList<android.media.browse.MediaBrowser.MediaItem>) { got = c } }; car.subscribe(id, follow); until("list") { got != null }; car.unsubscribe(id, follow); return got!! }
+        val tabs = list(car.root); assertEquals(listOf("Continue", "Audiobooks", "Chapters"), tabs.map { it.description.title.toString() })
+        val book = list(tabs[0].mediaId!!).single(); assertEquals("Night Ferry", book.description.title.toString()); assertEquals("Ivy Lane · 1 min left", book.description.subtitle.toString())
+        // The remote control of the older kind isn't simulated here.
+        val asked = androidx.media3.session.MediaBrowser.Builder(app, androidx.media3.session.SessionToken(app, name)).buildAsync(); until("browser") { asked.isDone }; val remote = asked.get()
+        fun play(id: String?, words: String? = null) { remote.setMediaItem(androidx.media3.common.MediaItem.Builder().setMediaId(id ?: "").setRequestMetadata(androidx.media3.common.MediaItem.RequestMetadata.Builder().setSearchQuery(words).build()).build()); remote.prepare(); remote.play() }
+        listening.connect(); play(book.mediaId)
+        until("goes on where you were") { listening.now.value.let { it.playing && it.book == id && it.speed == 1.5f } && listening.positionMs >= 65_000 }
+        remote.pause(); until("paused") { !listening.now.value.playing }
+        // The wheel's buttons skip a little, also into the file before.
+        listening.seekTo(65_000); until("there") { listening.positionMs == 65_000L }
+        remote.seekToPrevious(); until("a little back") { listening.positionMs == 35_000L }
+        remote.seekToNext(); until("a little on") { listening.positionMs == 65_000L }
+        val buttons = remote.mediaButtonPreferences; assertEquals(listOf("Back 30 seconds", "Forward 30 seconds"), buttons.map { it.displayName.toString() })
+        remote.sendCustomCommand(buttons[0].sessionCommand!!, android.os.Bundle.EMPTY); until("back by its button") { listening.positionMs == 35_000L }; listening.seekTo(65_000); until("there") { listening.positionMs == 65_000L }
+        val chapters = list(tabs[2].mediaId!!); assertTrue("You're here" in chapters[0].description.subtitle!!)
+        play(chapters[1].mediaId); until("the chapter") { listening.now.value.playing && listening.positionMs >= 70_000 }
+        listening.pause(); until("paused") { !listening.now.value.playing }
+        listening.stop(); until("empty") { listening.now.value.book == null }
+        play(null, "night ferry by ivy lane"); until("asked for") { listening.now.value.let { it.playing && it.book == id } }
+        listening.stop(); until("empty") { listening.now.value.book == null }
+        // It may have come to its end, as time flies here.
+        var back = false; container.scope.launch { container.library.change(id) { it.copy(heardToMs = 65_000, shelf = ShelfKind.READING) }; back = true }; until("in the middle again") { back }
+        // Play, with nothing there: the last book.
+        remote.play(); until("the last book") { listening.now.value.let { it.playing && it.book == id } }
+        remote.release(); car.disconnect()
+    }
 }

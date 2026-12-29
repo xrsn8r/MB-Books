@@ -25,7 +25,7 @@ data class Heard(val book: String? = null, val playing: Boolean = false, val loa
 sealed interface Sleep { data class At(val time: Long) : Sleep; data class ChapterEnd(val atMs: Long) : Sleep }
 
 /** What the screens use to listen. Everything is on the main thread. */
-class Listening(private val context: Context, private val library: Library, private val scope: CoroutineScope, private val speedOf: (Book) -> Float) {
+class Listening(private val context: Context, private val library: Library, private val scope: CoroutineScope, val speedOf: (Book) -> Float) {
     private val state = MutableStateFlow(Heard())
     val now: StateFlow<Heard> = state
     private val sleeping = MutableStateFlow<Sleep?>(null)
@@ -78,11 +78,12 @@ class Listening(private val context: Context, private val library: Library, priv
     /** Has [book] at hand without playing it, so that everything on the player's page works before you press play. */
     fun ready(book: Book) { val audio = book.audio ?: return; with { c -> if (c.currentMediaItem == null) load(c, book, audio, null) } }
 
+    /** [book] is about to be put in the player, but not from here. */
+    fun replaced(book: Book) { know(book); if (state.value.book != book.id) sleep(null) }
+
     private fun load(c: MediaController, book: Book, audio: AudioCopy, atMs: Long?) {
         know(book); sleep(null)
-        // From the start again, once it's finished.
-        val from = atMs ?: book.heardToMs.takeIf { it < audio.lengthMs - 5_000 } ?: 0
-        val (part, at) = audio.find(from)
+        val (part, at) = audio.find(atMs ?: book.goOnMs())
         c.setMediaItems(audio.parts.indices.map { MediaItem.Builder().setMediaId(partId(book.id, it)).build() }, part, at)
         c.setPlaybackSpeed(speedOf(book))
     }
