@@ -54,12 +54,12 @@ start = pid()
 if not start: died("while starting")
 find("What are you reading?"); shot("home")
 tap("Settings", "Where copies of books come from")
-for row, inside in (("Speed for new audiobooks", "1.5×"), ("Pages", "Line spacing"), ("TorBox", None), ("Google Books key", "Paste your key")):
+for row, inside in (("Speed for new audiobooks", "1.5×"), ("Pages", "Text size"), ("TorBox", None), ("Google Books key", "Paste your key")):
     tap(row, inside); back()
     if not any(n.get("text") == "Where copies of books come from" for n in nodes()): back()
     find("Where copies of books come from")
-tap("Addons", "Book details come from"); back()
-tap("Library"); tap("Search", "Browse")
+tap("Addons", "Repositories"); back()
+tap("Library"); tap("Search")
 print("Every page opened")
 
 # After a crash, the next start says what happened.

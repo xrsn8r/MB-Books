@@ -11,3 +11,4 @@
 - **Places are positions in the text,** not page numbers, so they survive another text size. Opening a book never moves your place; turning a page does.
 - **Sideways,** the cover stands next to the words instead of above them.
 - **Quiet when it can be.** The wave only moves while something plays and the page is open. With power saving on, glass doesn't blur.
+- **What sheets blur is always marked.** `sheetBackdrop(always = true)`: marked only when a sheet opens, the page is drawn into itself for one frame and Android ends the app. `ScreensTest` draws every frame of a sheet opening, with Android's own drawing code.
