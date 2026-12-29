@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Android SDK platform 37.2
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;36.0.0" > /dev/null
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      # The minified release (debug-signed here) catches R8 problems that unit tests can't see.
+      - name: Unit tests, debug and release APKs
+        run: |
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
+          bash scripts/check-release-apk.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: materialbox-music-debug-${{ github.sha }}
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+
+  desktop:
+    # Windows is where it runs, and where mpv is controlled in another way.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Download mpv for Windows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/get-mpv.sh
+
+      - name: Windows app tests and installer
+        run: |
+          export PATH="$PWD/desktop/app-resources/windows/mpv:$PATH"
+          ./gradlew -p desktop test packageMsi
+          ls -l desktop/build/compose/binaries/main/msi
+
+      - name: Install it, start it and close it
+        shell: pwsh
+        run: ./scripts/try-installer.ps1
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-${{ github.sha }}
+          path: |
+            desktop/build/compose/binaries/main/msi/*.msi
+            desktop/build/reports/tests/test/**
+            installed.png
+          retention-days: 7

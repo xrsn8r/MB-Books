@@ -1,0 +1,43 @@
+package app.materialbox.books.data
+
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.Json
+
+internal val AppJson = Json { ignoreUnknownKeys = true; encodeDefaults = false; explicitNulls = false }
+
+/** Written next to the old one first, so being closed halfway never leaves half a file. */
+internal fun File.writeWhole(bytes: ByteArray) {
+    parentFile?.mkdirs()
+    val half = File(parentFile, "$name.half")
+    half.writeBytes(bytes)
+    Files.move(half.toPath(), toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+}
+
+/** One value kept in [file]. Null until it was read; a file that can't be read is set aside instead of written over. */
+class Store<T : Any>(private val file: File, private val type: KSerializer<T>, private val empty: T) {
+    private val lock = Mutex()
+    private val state = MutableStateFlow<T?>(null)
+    val value: StateFlow<T?> = state
+
+    suspend fun get(): T = state.value ?: lock.withLock { read() }
+
+    suspend fun update(change: (T) -> T): T = lock.withLock {
+        val before = read(); val after = change(before)
+        if (after != before) { withContext(Dispatchers.IO) { file.writeWhole(AppJson.encodeToString(type, after).toByteArray()) }; state.value = after }
+        after
+    }
+
+    private suspend fun read(): T = state.value ?: withContext(Dispatchers.IO) {
+        if (!file.exists()) empty
+        else runCatching { AppJson.decodeFromString(type, file.readText()) }.getOrElse { file.renameTo(File(file.parentFile, "${file.name}.broken")); empty }
+    }.also { state.value = it }
+}
