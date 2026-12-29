@@ -76,7 +76,7 @@ android {
     }
 
     // Code all my apps use, from MaterialBox's repository (materialbox/common/README.md).
-    for (part in listOf("core", "sync", "updates", "ui", "glass", "android", "family")) sourceSets["main"].kotlin.directories.add("../materialbox/common/$part")
+    for (part in listOf("core", "updates", "ui", "glass", "android")) sourceSets["main"].kotlin.directories.add("../materialbox/common/$part")
 
     testOptions {
         unitTests.isIncludeAndroidResources = true

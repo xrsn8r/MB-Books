@@ -1,0 +1,117 @@
+package app.materialbox.books
+
+import app.materialbox.books.addons.Addons
+import app.materialbox.books.addons.Copy
+import app.materialbox.books.data.AudioProbe
+import app.materialbox.books.data.BestCopy
+import app.materialbox.books.data.Fetching
+import app.materialbox.books.data.Library
+import app.materialbox.books.data.TorBox
+import app.materialbox.books.details.BookInfo
+import com.sun.net.httpserver.HttpServer
+import java.io.File
+import java.net.InetSocketAddress
+import java.nio.file.Files
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+class FetchingTest {
+    private val epub = Books.simple.readBytes()
+    private fun mp3(n: Int) = "ID3".toByteArray() + ByteArray(300_000) { (it * n).toByte() }
+    private val asked = java.util.Collections.synchronizedList(ArrayList<String>())
+    @Volatile private var cutOnce = true
+    @Volatile private var polls = 0
+    private val server: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+        executor = java.util.concurrent.Executors.newCachedThreadPool()
+        createContext("/") { x ->
+            val at = x.requestURI.path; val range = x.requestHeaders.getFirst("Range")?.removePrefix("bytes=")?.removeSuffix("-")?.toInt(); asked += "$at $range ${x.requestHeaders.getFirst("Referer")}"
+            fun json(d: String) = """{"success":true,"data":$d}""".toByteArray()
+            val body = when {
+                at == "/repo.json" -> """{"extensions":[{"id":"s","name":"Shelf","version":"1","contentTypes":["ebook","audiobook"],"scriptUrl":"/s.js"}]}""".toByteArray()
+                at == "/s.js" -> """__cinderExport = { id: "s", resolve(i) { const h = "${"$"}HOME"; return { epub: { url: h + "/b.epub", headers: { Referer: "shelf" } }, page: { url: h + "/page" }, parts: { audioFiles: [{ url: h + "/2.mp3", title: "One" }, { url: h + "/3.mp3", title: "Two" }] }, magnet: { debridLink: "magnet:?xt=urn:btih:00" }, gone: { url: h + "/gone" } }[i.id]; } };""".replace("\$HOME", home).toByteArray()
+                at == "/b.epub" -> epub; at == "/page" -> "<html>Log in".toByteArray()
+                at.endsWith(".mp3") -> mp3(at[1].digitToInt())
+                at == "/torrents/createtorrent" -> json("""{"torrent_id":7}""")
+                at == "/torrents/mylist" -> json("""{"id":7,"cached":${++polls > 0},"files":[{"id":1,"name":"B/Book 10.mp3","size":5},{"id":2,"name":"B/Book 9.mp3","size":5},{"id":3,"name":"B/read me.txt","size":5}]}""")
+                at == "/torrents/requestdl" -> json("\"$home/${if ("file_id=2" in x.requestURI.query) 4 else 5}.mp3\"")
+                else -> ByteArray(0)
+            }
+            if (body.isEmpty()) { x.sendResponseHeaders(404, -1); x.close(); return@createContext }
+            if (at == "/3.mp3" && cutOnce) { cutOnce = false; x.sendResponseHeaders(200, body.size.toLong()); x.responseBody.write(body, 0, 100_000); x.responseBody.flush(); x.close(); return@createContext }
+            val part = if (range != null) body.copyOfRange(range, body.size) else body
+            x.sendResponseHeaders(if (range != null) 206 else 200, part.size.toLong()); x.responseBody.use { it.write(part) }
+        }
+        start()
+    }
+    private val home: String = "http://127.0.0.1:${server.address.port}"
+    private val dir = Files.createTempDirectory("fetch").toFile(); private val scope = CoroutineScope(Dispatchers.Default); private val http = OkHttpClient()
+    private val library = Library(dir, scope); private val addons = Addons(dir, http); private var allowed = true
+    private val fetching = Fetching(library, addons, TorBox(http, home) { "t" }, http, AudioProbe { 60_000L to null }, scope, mayLoad = { allowed })
+    @After fun stop() = server.stop(0)
+
+    private fun copy(id: String, audio: Boolean = false, title: String = "Night Ferry", author: String? = "Ivy Lane", format: String? = null) = Copy("s", "Shelf", id, title, author, null, null, format, null, audio, JsonObject(mapOf("id" to JsonPrimitive(id))))
+    private suspend fun get(c: Copy): String? {
+        if (addons.load().books.isEmpty()) addons.browse(home).let { (r, a) -> addons.install(r.url, a.single()) }
+        val b = library.add(BookInfo("Night Ferry", "Ivy Lane")); fetching.get(b, c)
+        return withTimeout(20_000) { fetching.state.first { s -> s.values.all { it.problem != null } } }.values.firstOrNull()?.problem
+    }
+    private suspend fun book() = library.load().single()
+
+    @Test fun aBookToRead() = runBlocking {
+        assertNull(get(copy("epub"))); val b = book()
+        assertEquals(listOf("1. The pier", "2. Fog"), b.text!!.chapters.map { it.title }); assertEquals("Shelf", b.text.from)
+        assertArrayEquals(epub, library.file(b.id, false, b.text.file).readBytes()); assertTrue("/b.epub null shelf" in asked)
+        assertArrayEquals(byteArrayOf(1, 2, 3), File(java.net.URI(b.ownCover!!)).readBytes())
+        // What goes wrong later leaves the book alone.
+        assertTrue("web page" in get(copy("page"))!!); assertTrue("404" in get(copy("gone"))!!); assertNotNull(book().text); assertTrue(library.file(b.id, false, "book.epub").exists())
+    }
+
+    @Test fun aBookToHear() = runBlocking {
+        assertNull(get(copy("parts", true))); val b = book()
+        assertEquals(listOf("One", "Two"), b.audio!!.chapters.map { it.title }); assertEquals(120_000L, b.audio.lengthMs)
+        // The second file was cut off, and went on where it stopped.
+        assertArrayEquals(mp3(3), library.file(b.id, true, b.audio.parts[1].file).readBytes()); assertTrue(asked.any { it.startsWith("/3.mp3 ") && it.split(' ')[1].toIntOrNull() ?: 0 > 0 })
+        assertTrue("not an audiobook" in get(copy("epub", true))!!)
+    }
+
+    @Test fun throughTorBox() = runBlocking {
+        assertNull(get(copy("magnet", true)))
+        assertEquals(listOf("Book 9", "Book 10"), book().audio!!.parts.map { it.title }); assertArrayEquals(mp3(4), library.file(book().id, true, "0000").readBytes())
+        assertTrue("no EPUB" in get(copy("magnet"))!!)
+    }
+
+    @Test fun waitsForWifi() = runBlocking {
+        allowed = false; assertTrue("Wi-Fi" in get(copy("epub"))!!); allowed = true
+        fetching.again(fetching.key(book().id, false)); withTimeout(9_000) { fetching.state.first { it.isEmpty() } }; assertNotNull(book().text)
+    }
+
+    @Test fun yourOwnFiles() = runBlocking {
+        val folder = Files.createTempDirectory("own").toFile()
+        val b = fetching.import(listOf("x.epub" to File(folder, "a").apply { writeBytes(epub) })) { t, a -> BookInfo(t, a, 1998) }
+        assertEquals("Night Ferry", b.info.title); assertEquals(1998, b.info.year); assertNotNull(b.text)
+        val zip = Books.zip("x/Part 2.mp3" to mp3(1), "x/Part 10.mp3" to mp3(2), "../../evil.mp3" to mp3(3), "cover.jpg" to "x")
+        val z = File(folder, "z").also { zip.copyTo(it) }
+        assertEquals(listOf("evil", "Part 2", "Part 10"), fetching.import(listOf("Low_Tide.zip" to z)) { _, _ -> null }.let { assertEquals("Low Tide", it.info.title); it.audio!!.parts.map { p -> p.title } })
+        try { fetching.import(listOf("a.pdf" to File(folder, "p").apply { writeText("%PDF-1.7") })) { _, _ -> null }; fail() } catch (e: java.io.IOException) { assertTrue("PDF" in e.message!!) }
+    }
+
+    @Test fun theBestCopyFirst() {
+        val all = listOf(copy("pdf", format = "PDF"), copy("other", author = "Moss"), copy("guide", title = "Night Ferry: Summary and Study Guide"), copy("good", format = "epub"), copy("plain"))
+        assertEquals("good", all.maxByOrNull { BestCopy.score(it, "The Night Ferry", "Ivy Lane") }!!.id); assertEquals("pdf", all.minByOrNull { BestCopy.score(it, "The Night Ferry", "Ivy Lane") }!!.id)
+        assertEquals(listOf("a2b", "a10", "b1"), listOf("b1", "a10", "a2b").sortedWith(Fetching.InOrder))
+    }
+}

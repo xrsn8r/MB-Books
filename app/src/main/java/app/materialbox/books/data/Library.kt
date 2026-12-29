@@ -1,0 +1,140 @@
+package app.materialbox.books.data
+
+import app.materialbox.books.details.BookInfo
+import app.materialbox.books.text.Chapter
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class ShelfKind(val title: String) { READING("Reading"), WANT("Want to"), FINISHED("Finished") }
+
+/** The text of a book, on this phone. */
+@Serializable
+data class TextCopy(val file: String, val from: String, val bytes: Long, val chapters: List<Chapter>) { val length get() = chapters.lastOrNull()?.to ?: 0 }
+
+@Serializable
+data class AudioPart(val file: String, val title: String?, val lengthMs: Long)
+/** A chapter of an audiobook. [startMs] counts from the start of the whole book, whatever files it's in. */
+@Serializable
+data class AudioChapter(val title: String, val startMs: Long, val endMs: Long)
+@Serializable
+data class AudioCopy(val parts: List<AudioPart>, val from: String, val bytes: Long, val chapters: List<AudioChapter>) {
+    val lengthMs get() = parts.sumOf { it.lengthMs }
+    fun chapterAt(ms: Long) = chapters.indexOfLast { it.startMs <= ms }.coerceAtLeast(0)
+    /** The file that holds [ms], and where in it. */
+    fun find(ms: Long): Pair<Int, Long> { var left = ms.coerceAtLeast(0); parts.forEachIndexed { i, p -> if (left < p.lengthMs || i == parts.lastIndex) return i to minOf(left, p.lengthMs); left -= p.lengthMs }; return 0 to 0 }
+    fun startOf(part: Int) = parts.take(part).sumOf { it.lengthMs }
+}
+
+@Serializable
+data class Highlight(val from: Int, val to: Int, val text: String, val at: Long)
+
+@Serializable
+data class Book(
+    val id: String, val info: BookInfo, val shelf: ShelfKind = ShelfKind.WANT, val added: Long = 0,
+    val text: TextCopy? = null, val audio: AudioCopy? = null, /** Taken from the file, when nobody else has one. */ val ownCover: String? = null,
+    /** How far you've read, in letters. */ val readTo: Int = 0, /** How far you've listened, in the whole book. */ val heardToMs: Long = 0,
+    val opened: Long = 0, /** Whether you listened last, instead of reading. */ val listenedLast: Boolean = false,
+    val highlights: List<Highlight> = emptyList(), val bookmarks: List<Int> = emptyList(), val speed: Float? = null,
+) {
+    val readPart get() = text?.takeIf { it.length > 0 }?.let { (readTo.toFloat() / it.length).coerceIn(0f, 1f) }
+    val heardPart get() = audio?.takeIf { it.lengthMs > 0 }?.let { (heardToMs.toFloat() / it.lengthMs).coerceIn(0f, 1f) }
+    /** How far you are, in whichever way you used last. */
+    val part get() = (if (listenedLast) heardPart ?: readPart else readPart ?: heardPart) ?: 0f
+    val here get() = text != null || audio != null
+    val cover get() = info.cover ?: ownCover ?: info.square
+    val square get() = info.square ?: cover
+}
+
+/** Your books. Their files are in [files], one folder a book. */
+class Library(dir: File, scope: CoroutineScope, private val now: () -> Long = System::currentTimeMillis) {
+    val files = File(dir, "books")
+    @Serializable private data class All(val books: List<Book> = emptyList())
+    private val store = Store(File(dir, "library.json"), All.serializer(), All())
+    /** Null until it was read. */
+    val books: StateFlow<List<Book>?> = store.value.map { it?.books }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    suspend fun load() = store.get().books
+    suspend fun book(id: String) = store.get().books.firstOrNull { it.id == id }
+
+    /** Adds a book, or finds the one that's already there. */
+    suspend fun add(info: BookInfo, shelf: ShelfKind = ShelfKind.WANT): Book {
+        val id = info.key
+        return store.update { a -> if (a.books.any { it.id == id }) a else All(a.books + Book(id, info, shelf, now())) }.books.first { it.id == id }
+    }
+
+    suspend fun change(id: String, change: (Book) -> Book) { store.update { a -> All(a.books.map { if (it.id == id) change(it) else it }) } }
+
+    suspend fun read(id: String, place: Int) = change(id) { b -> moved(b.copy(readTo = place, opened = now(), listenedLast = false), b.text?.let { place >= it.length - END_LETTERS } == true) }
+    suspend fun heard(id: String, ms: Long) = change(id) { b -> moved(b.copy(heardToMs = ms, opened = now(), listenedLast = true), b.audio?.let { ms >= it.lengthMs - END_MS } == true) }
+    /** Opening a book you wanted to read makes it one you're reading, and its last page finishes it. */
+    private fun moved(b: Book, atEnd: Boolean) = b.copy(shelf = if (atEnd) ShelfKind.FINISHED else ShelfKind.READING)
+
+    /** Deletes the files of one way, and keeps the book with how far you were. */
+    suspend fun removeFiles(id: String, audio: Boolean) {
+        change(id) { if (audio) it.copy(audio = null) else it.copy(text = null) }
+        withContext(Dispatchers.IO) { folder(id, audio).deleteRecursively() }
+    }
+    suspend fun remove(id: String) {
+        store.update { a -> All(a.books.filter { it.id != id }) }
+        withContext(Dispatchers.IO) { File(files, folderName(id)).deleteRecursively() }
+    }
+
+    fun folder(id: String, audio: Boolean) = File(File(files, folderName(id)), if (audio) "audio" else "text")
+    fun file(id: String, audio: Boolean, name: String) = File(folder(id, audio), name)
+    fun coverFile(id: String) = File(File(files, folderName(id)), "cover")
+
+    private companion object {
+        const val END_LETTERS = 400; const val END_MS = 20_000L
+        fun folderName(id: String) = java.security.MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
+    }
+}
+
+/**
+ * Finds the same place in the other way of having a book: the chapter with the same name or number, and as far into it.
+ * Without chapters that match, as far into the whole book.
+ */
+object SamePlace {
+    fun inAudio(place: Int, text: TextCopy, audio: AudioCopy): Long {
+        val c = text.chapters.indexOfLast { it.from <= place }.coerceAtLeast(0); val chapter = text.chapters.getOrNull(c) ?: return 0
+        val other = match(c, text.chapters.map { it.title }, audio.chapters.map { it.title })?.let(audio.chapters::get)
+            ?: return (audio.lengthMs * (place.toDouble() / maxOf(text.length, 1))).toLong()
+        return other.startMs + ((other.endMs - other.startMs) * part(place - chapter.from, chapter.to - chapter.from)).toLong()
+    }
+    fun inText(ms: Long, text: TextCopy, audio: AudioCopy): Int {
+        val c = audio.chapterAt(ms); val chapter = audio.chapters.getOrNull(c) ?: return 0
+        val other = match(c, audio.chapters.map { it.title }, text.chapters.map { it.title })?.let(text.chapters::get)
+            ?: return (text.length * (ms.toDouble() / maxOf(audio.lengthMs, 1))).toInt()
+        return other.from + ((other.to - other.from) * part(ms - chapter.startMs, chapter.endMs - chapter.startMs)).toInt()
+    }
+    private fun part(n: Number, of: Number) = if (of.toDouble() <= 0) 0.0 else (n.toDouble() / of.toDouble()).coerceIn(0.0, 0.999)
+
+    internal fun match(index: Int, mine: List<String>, theirs: List<String>): Int? {
+        val name = mine.getOrNull(index) ?: return null
+        val bare = bare(name)
+        if (bare.isNotEmpty()) theirs.indices.filter { bare(theirs[it]) == bare }.singleOrNull()?.let { return it }
+        // Numbers can start over in a second part, so they only count when each comes once on both sides.
+        val n = number(name) ?: return null
+        if (mine.count { number(it) == n } != 1) return null
+        return theirs.indices.filter { number(theirs[it]) == n }.singleOrNull()
+    }
+    private fun bare(t: String) = t.lowercase().replace(Regex("""^(chapter|part)?\s*([0-9]+|[ivxl]+)?\s*[.:\-–—]*\s+""", RegexOption.IGNORE_CASE), "").trim().takeIf { it.any(Char::isLetter) && number(it) == null && it != "chapter" }.orEmpty()
+    private val WORDS = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(' ')
+    internal fun number(t: String): Int? {
+        val s = t.lowercase().trim()
+        val word = Regex("""^(?:chapter\s+)?([0-9]{1,3}|[ivxl]+|[a-z]+)\b""").find(s)?.groupValues?.get(1) ?: return null
+        word.toIntOrNull()?.let { return it }
+        WORDS.indexOf(word).takeIf { it >= 0 }?.let { return it + 1 }
+        // "I" on its own could be a word, so it has to be all there is, or follow "chapter".
+        if (word.any { it !in "ivxl" } || !(s.startsWith("chapter") || s.trimEnd('.') == word || s.startsWith("$word."))) return null
+        val v = word.map { mapOf('i' to 1, 'v' to 5, 'x' to 10, 'l' to 50)[it]!! }
+        return v.indices.sumOf { if (it + 1 < v.size && v[it] < v[it + 1]) -v[it] else v[it] }
+    }
+}

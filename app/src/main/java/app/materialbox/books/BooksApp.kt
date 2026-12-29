@@ -1,0 +1,78 @@
+package app.materialbox.books
+
+import android.app.Application
+import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.provider.OpenableColumns
+import app.materialbox.books.addons.Addons
+import app.materialbox.books.data.AudioProbe
+import app.materialbox.books.data.Book
+import app.materialbox.books.data.Fetching
+import app.materialbox.books.data.Library
+import app.materialbox.books.data.Prefs
+import app.materialbox.books.data.Store
+import app.materialbox.books.data.TorBox
+import app.materialbox.books.details.Details
+import app.materialbox.books.player.FetchingService
+import app.materialbox.books.player.Listening
+import app.materialbox.books.update.Updates
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+
+open class BooksApp : Application() {
+    open val container by lazy { AppContainer(this) }
+}
+
+/** Everything that lives as long as the app does. */
+class AppContainer(app: Application, val details: Details? = null, torBoxBase: String = "https://api.torbox.app/v1/api") {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).build()
+    private val dir: File = app.filesDir
+    private val app: Context = app
+    val prefs = Store(File(dir, "settings.json"), Prefs.serializer(), Prefs())
+    val library = Library(dir, scope)
+    val addons = Addons(dir, http)
+    val find = details ?: Details(http)
+    val torBox = TorBox(http, torBoxBase) { prefs.value.value?.torBox }
+    val fetching = Fetching(library, addons, torBox, http, AudioProbe(::look), scope, mayLoad = { prefs.value.value?.wifiOnly != true || !metered() }, onStart = { FetchingService.start(app) })
+    val listening = Listening(app, library, scope) { it.speed ?: prefs.value.value?.speed ?: 1f }
+    val updates by lazy { Updates(app, http, scope) }
+
+    init {
+        scope.launch { prefs.get(); prefs.value.collect { p -> if (p != null) { find.key = p.googleKey; find.order = p.sources } } }
+        scope.launch { library.load(); addons.load() }
+    }
+
+    fun change(change: (Prefs) -> Prefs) { scope.launch { prefs.update(change) } }
+
+    private fun metered(): Boolean { val c = app.getSystemService(ConnectivityManager::class.java); return c.getNetworkCapabilities(c.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false }
+
+    private fun look(f: File): Pair<Long, String?>? = runCatching {
+        val r = MediaMetadataRetriever()
+        try { r.setDataSource(f.path); (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0) to r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE) } finally { r.release() }
+    }.getOrNull()
+
+    /** Adds files you chose. Several audio files at once are one audiobook. */
+    suspend fun import(uris: List<Uri>): Book {
+        val work = File(app.cacheDir, "import-${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val files = withContext(Dispatchers.IO) {
+                uris.mapIndexed { i, u ->
+                    val name = app.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "Book"
+                    name to File(work, "in$i").also { f -> (app.contentResolver.openInputStream(u) ?: throw IOException("That file can't be opened")).use { s -> f.outputStream().use(s::copyTo) } }
+                }.sortedWith(compareBy(Fetching.InOrder) { it.first })
+            }
+            return fetching.import(files) { t, a -> find.find(t, a) }
+        } finally { withContext(Dispatchers.IO) { work.deleteRecursively() } }
+    }
+}

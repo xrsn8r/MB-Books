@@ -1,0 +1,233 @@
+package app.materialbox.books.data
+
+import app.materialbox.books.addons.Addons
+import app.materialbox.books.addons.Copy
+import app.materialbox.books.addons.RemotePart
+import app.materialbox.books.player.M4bChapters
+import app.materialbox.books.player.Mark
+import app.materialbox.books.text.Epub
+import app.materialbox.common.attempt
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.ZipFile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+/** A copy that's on its way to the phone. [part] is null while its size isn't known, [problem] says why it stopped. */
+data class Fetch(val book: String, val title: String, val audio: Boolean, val part: Float?, val problem: String? = null, val step: String = "Downloading")
+
+/** How long an audio file plays, and its name for itself. */
+fun interface AudioProbe { fun look(file: File): Pair<Long, String?>? }
+
+/**
+ * Gets copies onto the phone, and puts files from anywhere into the library. Files arrive in a folder of their own and
+ * only take the place of the old ones once everything is there and can be opened.
+ */
+class Fetching(
+    private val library: Library, private val addons: Addons, private val torBox: TorBox, http: OkHttpClient, private val probe: AudioProbe, private val scope: CoroutineScope,
+    /** Whether it may use this connection. */ private val mayLoad: () -> Boolean = { true }, /** Keeps the app going in the background meanwhile. */ private val onStart: () -> Unit = {},
+) {
+    private val http = http.newBuilder().readTimeout(java.time.Duration.ofSeconds(40)).build()
+    private val now = MutableStateFlow<Map<String, Fetch>>(emptyMap())
+    /** By [key]. */
+    val state: StateFlow<Map<String, Fetch>> = now
+    private val jobs = ConcurrentHashMap<String, Job>(); private val copies = ConcurrentHashMap<String, Pair<Book, Copy>>()
+    private val turn = Semaphore(2)
+
+    fun key(book: String, audio: Boolean) = "$book ${if (audio) "audio" else "text"}"
+
+    fun get(book: Book, copy: Copy) {
+        val key = key(book.id, copy.audio)
+        if (jobs[key]?.isActive == true) return
+        copies[key] = book to copy
+        show(key, Fetch(book.id, book.info.title, copy.audio, null, step = "Waiting"))
+        jobs[key] = scope.launch {
+            val work = File(library.folder(book.id, copy.audio).path + ".new")
+            val done = attempt {
+                if (!mayLoad()) throw IOException("Waiting for Wi-Fi. You can allow mobile data in Settings.")
+                turn.withPermit {
+                    show(key) { it.copy(step = "Finding the file") }
+                    withContext(Dispatchers.IO) { work.deleteRecursively(); work.mkdirs() }
+                    val found = addons.resolve(copy)
+                    val parts = found.files.ifEmpty { torBox(found.debrid, copy.audio, key) }
+                    show(key) { it.copy(step = "Downloading") }
+                    val files = parts.mapIndexed { i, p -> val f = File(work, "%04d".format(i)); load(p, f) { done -> show(key) { it.copy(part = done?.let { d -> (i + d) / parts.size }) } }; f to p.title }
+                    show(key) { it.copy(step = "Opening", part = null) }
+                    if (copy.audio) audio(book.id, files, copy.addonName, work) else text(book.id, files.first().first, copy.addonName, work)
+                }
+            }
+            withContext(Dispatchers.IO) { work.deleteRecursively() }
+            // Before it's told, so "Try again" can start at once.
+            jobs -= key
+            done.onSuccess { copies -= key; now.update { it - key } }.onFailure { e -> show(key) { it.copy(problem = e.message ?: "This copy couldn't be downloaded", part = null) } }
+        }
+        onStart()
+    }
+
+    fun again(key: String) { copies[key]?.let { (b, c) -> get(b, c) } ?: forget(key) }
+    fun forget(key: String) { jobs.remove(key)?.cancel(); copies -= key; now.update { it - key } }
+
+    /** Adds a book from a file you have. Its own title finds the rest. */
+    suspend fun import(files: List<Pair<String, File>>, find: suspend (title: String, author: String?) -> app.materialbox.books.details.BookInfo?): Book {
+        val first = files.first().second
+        val kind = withContext(Dispatchers.IO) { kind(first) }
+        if (kind == Kind.EPUB) {
+            val b = withContext(Dispatchers.IO) { Epub(first).read() }
+            val title = b.title ?: files.first().first.substringBeforeLast('.')
+            val info = find(title, b.author) ?: app.materialbox.books.details.BookInfo(title, b.author)
+            val book = library.add(info); text(book.id, first, "Your files", first.parentFile!!); return library.book(book.id)!!
+        }
+        if (kind != Kind.AUDIO && kind != Kind.ZIP) throw IOException(kind.problem)
+        val title = files.first().first.substringBeforeLast('.').replace('_', ' ').replace(Regex("""(?i)[\s\-(]*(part|cd|disc)?\s*0*1\)?$"""), "").trim().ifEmpty { "Audiobook" }
+        val book = library.add(find(title, null) ?: app.materialbox.books.details.BookInfo(title, null))
+        audio(book.id, files.map { it.second to it.first.substringBeforeLast('.') }, "Your files", first.parentFile!!); return library.book(book.id)!!
+    }
+
+    private suspend fun torBox(magnets: List<String>, audio: Boolean, key: String): List<RemotePart> {
+        var wrong: Throwable? = null
+        for (m in magnets) attempt {
+            val (id, files) = torBox.fetch(m) { p -> show(key) { it.copy(step = "TorBox is fetching it", part = p) } }
+            val fit = files.filter { it.name.substringAfterLast('.').lowercase() in if (audio) SOUND else setOf("epub") }.sortedWith(compareBy(InOrder) { it.name })
+            if (fit.isEmpty()) throw IOException(if (audio) "There's no audio in this copy" else "There's no EPUB in this copy")
+            return (if (audio) fit else fit.sortedByDescending { it.size }.take(1)).map { RemotePart(torBox.link(id, it.id), it.name, it.name.substringAfterLast('/').substringBeforeLast('.'), emptyMap()) }
+        }.onFailure { wrong = it }
+        throw wrong ?: IOException("There's nothing in this copy")
+    }
+
+    /** Goes on where it stopped when the connection was lost. */
+    private suspend fun load(from: RemotePart, to: File, progress: (Float?) -> Unit) {
+        var tries = 0
+        while (true) {
+            val had = to.length()
+            try {
+                return runInterruptible(Dispatchers.IO) {
+                    val request = Request.Builder().url(from.url).apply { from.headers.forEach { (k, v) -> runCatching { header(k, v) } }; if (had > 0) header("Range", "bytes=$had-") }.build()
+                    http.newCall(request).execute().use { r ->
+                        if (r.code == 416 && had > 0) return@use
+                        if (!r.isSuccessful) throw Gone("The site answered with an error (${r.code})")
+                        val on = r.code == 206; val size = r.body.contentLength().takeIf { it >= 0 }?.plus(if (on) had else 0)
+                        if ((size ?: 0) > to.parentFile!!.usableSpace) throw Gone("There isn't enough free storage")
+                        FileOutputStream(to, on).use { out ->
+                            val buffer = ByteArray(64 * 1024); var done = if (on) had else 0L; var said = -1
+                            r.body.byteStream().let { input -> while (true) { val n = input.read(buffer); if (n < 0) break; out.write(buffer, 0, n); done += n; if (size != null && size > 0) ((done * 200) / size).toInt().let { if (it != said) { said = it; progress(it / 200f) } } } }
+                            if (size != null && done < size) throw IOException("The connection was lost")
+                        }
+                    }
+                }
+            } catch (e: Gone) { throw e } catch (e: IOException) { if (to.length() == had && ++tries >= 4) throw IOException("The connection was lost. Try again."); kotlinx.coroutines.delay(1_500L * (tries + 1)) }
+        }
+    }
+    private class Gone(message: String) : IOException(message)
+
+    private suspend fun text(id: String, file: File, from: String, work: File) = withContext(Dispatchers.IO) {
+        val kind = kind(file); if (kind != Kind.EPUB) throw IOException(kind.problem)
+        val book = Epub(file).read()
+        val cover = book.cover?.let { Epub(file).picture(it) }
+        val ready = File(work, "ready").apply { deleteRecursively(); mkdirs() }; file.copyTo(File(ready, "book.epub"))
+        val size = file.length()
+        put(ready, library.folder(id, false)); if (cover != null) library.coverFile(id).writeWhole(cover)
+        library.change(id) { it.copy(text = TextCopy("book.epub", from, size, book.chapters), ownCover = if (cover != null) library.coverFile(id).toURI().toString() else it.ownCover, readTo = if (it.text == null || it.text.length == book.length) it.readTo.coerceAtMost(book.length) else (it.readPart!! * book.length).toInt()) }
+    }
+
+    private suspend fun audio(id: String, given: List<Pair<File, String?>>, from: String, work: File) = withContext(Dispatchers.IO) {
+        val ready = File(work, "ready").apply { deleteRecursively(); mkdirs() }
+        val files = given.flatMap { (f, title) -> when (kind(f)) { Kind.AUDIO -> listOf(f to title); Kind.ZIP -> unpack(f, work); else -> throw IOException(if (kind(f) == Kind.EPUB) "This copy is a book to read, not an audiobook" else kind(f).problem) } }
+        if (files.isEmpty()) throw IOException("There's no audio in this copy")
+        val marks = ArrayList<Mark>(); var at = 0L
+        val parts = files.mapIndexed { i, (f, given) ->
+            val inside = M4bChapters.read(f); val seen = probe.look(f)
+            val length = inside?.lengthMs?.takeIf { it > 0 } ?: seen?.first?.takeIf { it > 0 } ?: throw IOException("One of the audio files can't be played")
+            val name = "%04d".format(i); if (!f.renameTo(File(ready, name))) f.copyTo(File(ready, name))
+            val title = seen?.second?.ifBlank { null } ?: given
+            if (inside != null && inside.marks.isNotEmpty()) marks += inside.marks.filter { it.startMs < length }.map { Mark(it.title, at + it.startMs) } else marks += Mark(title ?: "Part ${i + 1}", at)
+            at += length; AudioPart(name, title, length)
+        }
+        // Every file often has the name of the book: then their numbers say more.
+        val same = marks.size > 1 && marks.map { it.title }.distinct().size == 1
+        val chapters = marks.mapIndexed { i, m -> AudioChapter(if (same || m.title.isBlank()) "Part ${i + 1}" else m.title, if (i == 0) 0 else m.startMs, marks.getOrNull(i + 1)?.startMs ?: at) }.filter { it.endMs > it.startMs }
+        val bytes = ready.listFiles()!!.sumOf { it.length() }
+        put(ready, library.folder(id, true))
+        library.change(id) { it.copy(audio = AudioCopy(parts, from, bytes, chapters), heardToMs = it.heardToMs.coerceAtMost(at)) }
+    }
+
+    private fun put(ready: File, at: File) { at.deleteRecursively(); at.parentFile!!.mkdirs(); if (!ready.renameTo(at)) throw IOException("The files couldn't be saved") }
+
+    /** The audio in a zip file. Their names inside are only used to sort them, never as places on the phone. */
+    private fun unpack(zip: File, work: File): List<Pair<File, String?>> = ZipFile(zip).use { z ->
+        val inside = z.entries().asSequence().filter { !it.isDirectory && it.name.substringAfterLast('.').lowercase() in SOUND && !it.name.substringAfterLast('/').startsWith("._") }.sortedWith(compareBy(InOrder) { it.name }).toList()
+        inside.mapIndexed { i, e ->
+            val f = File(work, "${zip.name}-$i"); var left = work.usableSpace - 50_000_000
+            z.getInputStream(e).use { input -> f.outputStream().use { out -> val b = ByteArray(64 * 1024); while (true) { val n = input.read(b); if (n < 0) break; left -= n; if (left < 0) throw IOException("There isn't enough free storage"); out.write(b, 0, n) } } }
+            f to e.name.substringAfterLast('/').substringBeforeLast('.')
+        }
+    }
+
+    private fun show(key: String, f: Fetch) = now.update { it + (key to f) }
+    private inline fun show(key: String, change: (Fetch) -> Fetch) = now.update { all -> all[key]?.let { all + (key to change(it)) } ?: all }
+
+    internal enum class Kind(val problem: String) {
+        EPUB(""), AUDIO(""), ZIP("This is a zip file, not a book"), PDF("This copy is a PDF, which MB Books can't open yet"), KINDLE("This copy is in Kindle's format, which MB Books can't open. Look for an EPUB."),
+        PAGE("The site gave a web page instead of the file. Try another copy."), OTHER("MB Books can't open this kind of file"),
+    }
+
+    companion object {
+        val SOUND = setOf("mp3", "m4b", "m4a", "aac", "ogg", "opus", "flac", "wav")
+
+        /** What a file really is, whatever its name says. */
+        internal fun kind(f: File): Kind {
+            val b = ByteArray(80); val n = f.inputStream().use { it.read(b) }; if (n < 4) return Kind.OTHER
+            val s = b.toString(Charsets.ISO_8859_1)
+            return when {
+                s.startsWith("PK") -> if (runCatching { ZipFile(f).use { it.getEntry("META-INF/container.xml") != null } }.getOrDefault(false)) Kind.EPUB else Kind.ZIP
+                s.startsWith("%PDF") -> Kind.PDF
+                s.startsWith("BOOKMOBI", 60) -> Kind.KINDLE
+                s.startsWith("ID3") || s.startsWith("ftyp", 4) || s.startsWith("OggS") || s.startsWith("fLaC") || s.startsWith("RIFF") -> Kind.AUDIO
+                (b[0].toInt() and 0xff) == 0xff && (b[1].toInt() and 0xe0) == 0xe0 -> Kind.AUDIO
+                s.trimStart().startsWith("<") -> Kind.PAGE
+                else -> Kind.OTHER
+            }
+        }
+
+        /** "Part 10" after "Part 9". */
+        internal val InOrder = Comparator<String> { a, b ->
+            val x = PIECES.findAll(a.lowercase()).map { it.value }.toList(); val y = PIECES.findAll(b.lowercase()).map { it.value }.toList()
+            for (i in 0 until minOf(x.size, y.size)) {
+                val c = if (x[i][0].isDigit() && y[i][0].isDigit()) x[i].toBigInteger().compareTo(y[i].toBigInteger()) else x[i].compareTo(y[i])
+                if (c != 0) return@Comparator c
+            }
+            x.size - y.size
+        }
+        private val PIECES = Regex("""[0-9]+|[^0-9]+""")
+    }
+}
+
+/** Puts what addons found in order: the same book in a kind of file the app can open comes first. */
+object BestCopy {
+    /** Null when the app can't open this kind of file; [why] says so. */
+    fun opens(c: Copy): Boolean = c.audio || c.format.orEmpty().lowercase().let { f -> BAD.none { it in f } }
+    fun score(c: Copy, title: String, author: String?): Int {
+        val want = app.materialbox.books.details.bookKey(title, author); val have = app.materialbox.books.details.bookKey(c.title, c.author)
+        val names = app.materialbox.books.details.plain(c.title)
+        var s = 0
+        if (have.substringBefore('/') == want.substringBefore('/')) s += 50 else if (want.substringBefore('/') in names) s += 25
+        if (author != null && c.author != null) s += if (have.substringAfter('/') == want.substringAfter('/')) 30 else -20
+        if ("epub" in c.format.orEmpty().lowercase()) s += 10
+        if (!opens(c)) s -= 100
+        if (listOf("summary", "study guide", "abridged", "sample", "excerpt").any { it in names && it !in want } && "unabridged" !in names) s -= 30
+        return s
+    }
+    private val BAD = listOf("pdf", "mobi", "azw", "djvu", "cbz", "cbr", "fb2", "txt", "doc", "rtf", "lit")
+}
