@@ -3,7 +3,7 @@ package app.materialbox.books
 import app.materialbox.books.manga.Passes
 import app.materialbox.books.manga.Through
 import eu.kanade.tachiyomi.network.interceptor.ChallengeException
-import eu.kanade.tachiyomi.network.interceptor.ChallengeInterceptor
+import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.toList
@@ -135,7 +135,7 @@ class ThroughTest {
     }
     private var clock = 10_000_000L; private val jar = Jar(); private val dir = Files.createTempDirectory("passes").toFile()
     private val passes = Passes(dir, OkHttpClient(), CoroutineScope(Dispatchers.IO), through, account, jar) { clock }
-    private val reader = client.newBuilder().cookieJar(jar).addInterceptor(ChallengeInterceptor(passes)).build()
+    private val reader = client.newBuilder().cookieJar(jar).addInterceptor(CloudflareInterceptor(passes)).build()
     /** Lets in who has the pass, but only as the browser that got it. */
     private fun guarded(right: String = "good") { site.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest) = if ("cf_clearance=$right" in request.headers["Cookie"].orEmpty() && request.headers["User-Agent"] == "Solver/1") MockResponse(body = "inside") else MockResponse.Builder().code(403).addHeader("cf-mitigated", "challenge").body(Buffer().writeUtf8("Just a moment")).build() } }
     private fun pass(url: String) = MockResponse(body = """{"userAgent":"Solver/1","cookies":[{"name":"cf_clearance","value":"good","domain":".harbour.invalid","path":"/","expires":4000000000.5,"secure":true,"httpOnly":true},{"name":"other","value":"x","domain":"elsewhere.invalid"}]}""")
