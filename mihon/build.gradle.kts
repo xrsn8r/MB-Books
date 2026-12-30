@@ -21,6 +21,9 @@ android {
 dependencies {
     api(libs.okhttp)
     api(libs.okhttp.brotli)
+    api(libs.okhttp.zstd)
+    api(libs.kotlinx.datetime)
+    api(libs.xmlutil)
     api(libs.jsoup)
     api(libs.rxjava)
     api(libs.injekt)

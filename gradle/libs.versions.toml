@@ -10,6 +10,8 @@ lifecycle = "2.11.1"
 navigation = "2.10.2"
 media3 = "1.11.1"
 serialization = "1.13.0"
+datetime = "0.9.1"
+xmlutil = "1.0.2"
 coroutines = "1.11.0"
 okhttp = "5.5.1"
 coil = "3.7.0"
@@ -52,6 +54,9 @@ media3-test-robolectric = { module = "androidx.media3:media3-test-utils-robolect
 quickjs = { module = "io.github.dokar3:quickjs-kt", version.ref = "quickjs" }
 quickjs-jvm = { module = "io.github.dokar3:quickjs-kt-jvm", version.ref = "quickjs" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
+okhttp-zstd = { module = "com.squareup.okhttp3:okhttp-zstd", version.ref = "okhttp" }
+kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "datetime" }
+xmlutil = { module = "io.github.pdvrieze.xmlutil:serialization", version.ref = "xmlutil" }
 okhttp-brotli = { module = "com.squareup.okhttp3:okhttp-brotli", version.ref = "okhttp" }
 kotlinx-serialization-json-okio = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json-okio", version.ref = "serialization" }
 kotlinx-serialization-protobuf = { module = "org.jetbrains.kotlinx:kotlinx-serialization-protobuf", version.ref = "serialization" }
