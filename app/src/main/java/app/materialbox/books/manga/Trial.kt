@@ -1,5 +1,6 @@
 package app.materialbox.books.manga
 
+import javax.net.ssl.SSLException
 import app.materialbox.common.attempt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +44,7 @@ open class Trial(http: OkHttpClient, private val through: Through, private val p
 
     private suspend fun address(): Found {
         account() ?: return Found(false, "Turn on Sync in Settings first")
-        val theirs = ip(there); val mine = attempt { ip(http) }.getOrNull() ?: return Found(true, "$theirs, which is your server. Your phone's own address couldn't be found.")
+        val theirs = try { ip(there) } catch (_: SSLException) { throw IOException("Your server lets extensions through, but the page that comes back is damaged. Something in between may be blocking it.") }; val mine = attempt { ip(http) }.getOrNull() ?: return Found(true, "$theirs, which is your server. Your phone's own address couldn't be found.")
         return if (theirs == mine) Found(false, "$theirs, both through your server and without it. Your phone and your server are on the same connection, or a VPN is on.") else Found(true, "$theirs, which is your server. Without it, sites would see $mine.")
     }
     private suspend fun ip(with: OkHttpClient) = get(with, mirror).lineSequence().firstOrNull { it.startsWith("ip=") }?.removePrefix("ip=")?.trim()?.ifEmpty { null } ?: throw IOException("The page that tells addresses gave a strange answer")

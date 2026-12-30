@@ -65,7 +65,10 @@ if not any("Library" in (n.get("text"), n.get("content-desc")) for n in nodes())
 row("Addons"); tap("Addons"); row("Manga extensions"); tap("Manga extensions", "Through your server")
 def switch():
     n = next(n for n in nodes() if n.get("content-desc") == "Through your server"); l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds"))); adb("shell", "input", "tap", str((l + r) // 2), str((t + b) // 2))
-switch(); find("Your internet provider sees your server instead of the sites. Without it, nothing loads.", 15); shot("through-server"); tap("Check that it works", "Check again", "server-check"); time.sleep(6); shot("server-check"); back()
+switch(); find("Your internet provider sees your server instead of the sites. Without it, nothing loads.", 15); shot("through-server"); tap("Check that it works", name="server-check")
+# The made-up site can't do secure connections, so that part has to be found broken, and the server itself working.
+find("Something's wrong", 40); time.sleep(1); shot("server-check"); find("Works"); find("Doesn't work"); find("Not there") if any(n.get("text") == "Human checks" for n in nodes()) else None
+adb("shell", "input", "swipe", "160", "560", "160", "200", "400"); time.sleep(1); find("Check again"); shot("server-check-end"); back()
 if not any(n.get("text") == "Manga extensions" for n in nodes()): back()
 if "www.cloudflare.com:443" not in reached or len(solves) != 1: sys.exit(f"::error::Checking the server tried something else: {reached} {solves}")
 reached.clear(); solves.clear(); adb("reverse", "--remove", "tcp:8099", check=True)
