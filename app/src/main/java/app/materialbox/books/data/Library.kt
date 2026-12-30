@@ -1,5 +1,6 @@
 package app.materialbox.books.data
 
+import app.materialbox.books.details.InSeries
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -58,7 +59,7 @@ data class Book(
     /** How far you've read, in letters. */ val readTo: Int = 0, /** How far you've listened, in the whole book. */ val heardToMs: Long = 0,
     val opened: Long = 0, /** Whether you listened last, instead of reading. */ val listenedLast: Boolean = false,
     val highlights: List<Highlight> = emptyList(), @Serializable(with = Bookmarks::class) val bookmarks: List<Bookmark> = emptyList(), val speed: Float? = null,
-    /** How long the text and the audiobook are that the places above count in, for when they aren't on this phone. */ val readOf: Int = 0, val heardOf: Long = 0,
+    /** How long the text and the audiobook are that the places above count in, for when they aren't on this phone. */ val readOf: Int = 0, val heardOf: Long = 0, val series: InSeries? = null,
 ) {
     val readPart get() = textLength.takeIf { it > 0 }?.let { (readTo.toFloat() / it).coerceIn(0f, 1f) }
     val heardPart get() = audioLength.takeIf { it > 0 }?.let { (heardToMs.toFloat() / it).coerceIn(0f, 1f) }
@@ -103,12 +104,15 @@ class Library(dir: File, scope: CoroutineScope, private val now: () -> Long = Sy
     suspend fun book(id: String) = store.get().books.firstOrNull { it.id == id }
 
     /** Adds a book, or finds the one that's already there. */
-    suspend fun add(info: BookInfo, shelf: ShelfKind = ShelfKind.WANT): Book {
+    suspend fun add(info: BookInfo, shelf: ShelfKind = ShelfKind.WANT, series: InSeries? = null): Book {
         val id = info.key
-        return store.update { a -> if (a.books.any { it.id == id }) a else All(a.books + Book(id, info, shelf, now())) }.books.first { it.id == id }
+        return store.update { a -> if (a.books.any { it.id == id }) a else All(a.books + Book(id, info, shelf, now(), series = series)) }.books.first { it.id == id }
     }
 
     suspend fun change(id: String, change: (Book) -> Book) { store.update { a -> All(a.books.map { if (it.id == id) change(it) else it }) } }
+
+    /** Doesn't replace what you filled in yourself, or what somebody knew for sure. */
+    suspend fun series(id: String, s: InSeries) = change(id) { b -> val had = b.series; if (had == null || !had.mine && (s.id != null || had.number == null)) b.copy(series = s) else b }
 
     /** [place] is the first letter on the page, and [seen] the last. */
     suspend fun read(id: String, place: Int, seen: Int = place) = change(id) { b -> moved(b.copy(readTo = place, opened = now(), listenedLast = false), b.text?.let { seen >= it.length - END_LETTERS } == true) }

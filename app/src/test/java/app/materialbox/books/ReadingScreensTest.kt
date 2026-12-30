@@ -7,6 +7,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import app.materialbox.books.data.Paper
@@ -34,6 +35,12 @@ class ReadingScreensTest : Pages() {
         side(0.95f); side(0.5f); compose.onNodeWithText("min left in chapter", substring = true).assertExists(); compose.onNodeWithText("Listen from here").assertExists(); tap("Bookmark"); assertEquals(1, book().bookmarks.size); shot("read-bar")
         side(0.5f); compose.onAllNodes(isRoot()).onFirst().performTouchInput { longClick(androidx.compose.ui.geometry.Offset(width * 0.4f, height * 0.35f)) }; settle(); compose.onNodeWithText("Highlight").assertExists(); shot("read-choose"); press("Highlight")
         assertEquals(1, book().highlights.size); assertTrue(book().highlights.single().text.isNotBlank()); shot("read-marked")
+    }
+
+    @Test fun theLastPageLeadsToTheNextBook() {
+        series = true; fill(); run { container.library.change(ferry) { it.copy(readTo = it.text!!.chapters.last().to - 5) }; findSeries() }; show(); press("Read"); settle(20)
+        fun turn() { compose.onAllNodes(isRoot()).onFirst().performTouchInput { down(androidx.compose.ui.geometry.Offset(width * 0.95f, height * 0.5f)); up() }; settle(20) }
+        turn(); until("offered") { compose.onAllNodesWithText("You finished Night Ferry").fetchSemanticsNodes().isNotEmpty() }; shot("read-next", true); compose.onNodeWithText("Next in The Harbour").assertExists(); compose.onNodeWithText("Winter Garden").assertExists(); compose.onNodeWithText("Get").assertExists()
     }
 
     @Test fun everyKindOfPage() {

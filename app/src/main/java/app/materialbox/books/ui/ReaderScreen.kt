@@ -158,6 +158,7 @@ private fun Reader(book: Book, text: BookText, epub: Epub, at: Int?, reading: Re
     val typesetter = typesetterFor(text, epub)
     fun jump(to: Int) { place = to.coerceIn(0, maxOf(text.length - 1, 0)); opened++; app.scope.launch { app.library.read(book.id, place) } }
     fun saw(from: Int, to: Int) { place = from; app.scope.launch { app.library.read(book.id, from, to) } }
+    val next = rememberNext(book); fun ended() { if (next != null && sheet == null) sheet = "next" }
     fun clear() { chosen = null; asked = false; held = null }
     HideSystemBars(!bar); KeepAwake()
     // They may come from another edition, on another device.
@@ -174,8 +175,8 @@ private fun Reader(book: Book, text: BookText, epub: Epub, at: Int?, reading: Re
         val wide = minOf(maxWidth - 56.dp, 640.dp); val side = (maxWidth - wide) / 2
         val setting = with(density) { Setting(if (reading.font == ReadingFont.SERIF) BookFont else AppFont, reading.size.toFloat(), reading.spacing, colours.ink, colours.accent, wide.roundToPx(), (maxHeight - top - bottom).roundToPx()) }
         key(opened, setting, reading.scroll) {
-            if (reading.scroll) Scrolled(text, typesetter, setting, place, PaddingValues(side, top, side, bottom + 60.dp), book, colours, epub, chosen, { c, done -> chosen = c; asked = done; held = null; bar = false }, { p -> if (chosen != null || held != null) clear() else { held = p?.let { x -> book.highlights.firstOrNull { x in it.from until it.to } }; if (held == null) bar = !bar } }, ::saw)
-            else Paged(text, typesetter, setting, place, ::saw) { leaf, turn ->
+            if (reading.scroll) Scrolled(text, typesetter, setting, place, PaddingValues(side, top, side, bottom + 60.dp), book, colours, epub, chosen, { c, done -> chosen = c; asked = done; held = null; bar = false }, { p -> if (chosen != null || held != null) clear() else { held = p?.let { x -> book.highlights.firstOrNull { x in it.from until it.to } }; if (held == null) bar = !bar } }, ::ended, ::saw)
+            else Paged(text, typesetter, setting, place, ::ended, ::saw) { leaf, turn ->
                 BookLines(leaf, book.highlights, chosen, colours.mark, epub::picture, Modifier.fillMaxSize(), start = with(density) { Offset(side.toPx(), top.toPx()) },
                     onChoose = { c, done -> chosen = c; asked = done; held = null; bar = false },
                     onTap = { p, size, word ->
@@ -215,6 +216,7 @@ private fun Reader(book: Book, text: BookText, epub: Epub, at: Int?, reading: Re
         "chapters" -> ContentsSheet(book, text, place, { sheet = null }) { jump(it) }
         "look" -> GlassSheet({ sheet = null }) { SheetTitle("Page"); PageSettings(reading) { change -> opened++; app.change { p -> p.copy(reading = change(p.reading)) } } }
         "audio" -> CopiesSheet(book.info, true) { sheet = null }
+        "next" -> if (next != null) EndSheet(book, next, { sheet = null }, onBack)
     }
 }
 
@@ -251,7 +253,7 @@ internal fun BookText.words(from: Int, to: Int): String = (blockAt(from)..blockA
 
 /** One page at a time. Chapters are laid out as you get near them. */
 @Composable
-private fun Paged(text: BookText, typesetter: Typesetter, setting: Setting, start: Int, saw: (Int, Int) -> Unit, page: @Composable (Leaf, (Int) -> Unit) -> Unit) {
+private fun Paged(text: BookText, typesetter: Typesetter, setting: Setting, start: Int, /** You turned the last page. */ onEnd: () -> Unit, saw: (Int, Int) -> Unit, page: @Composable (Leaf, (Int) -> Unit) -> Unit) {
     val scope = rememberCoroutineScope()
     val laid = remember { mutableStateMapOf<Int, List<Leaf>>() }
     /** The chapter and page that the middle of the pager stands for. */
@@ -274,7 +276,7 @@ private fun Paged(text: BookText, typesetter: Typesetter, setting: Setting, star
                 // Past the cover or the last page, or not laid out yet.
                 val (c, _) = find(last) ?: return@collectLatest
                 val beyond = if (i > last) c + 1 else c - 1
-                if (beyond in text.chapters.indices) lay(beyond) else pager.animateScrollToPage(last)
+                if (beyond in text.chapters.indices) lay(beyond) else { if (i > last) onEnd(); pager.animateScrollToPage(last) }
                 return@collectLatest
             }
             last = i
@@ -287,7 +289,7 @@ private fun Paged(text: BookText, typesetter: Typesetter, setting: Setting, star
     }
     HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { i ->
         val leaf = find(i)?.second
-        Box(Modifier.fillMaxSize()) { if (leaf != null) page(leaf) { by -> scope.launch { if (find(pager.currentPage + by) != null) pager.animateScrollToPage(pager.currentPage + by) } } }
+        Box(Modifier.fillMaxSize()) { if (leaf != null) page(leaf) { by -> scope.launch { if (by > 0 || find(pager.currentPage + by) != null) pager.animateScrollToPage(pager.currentPage + by) } } }
     }
 }
 
@@ -295,7 +297,7 @@ private const val MIDDLE = 100_000
 
 /** The whole book under each other. */
 @Composable
-private fun Scrolled(text: BookText, typesetter: Typesetter, setting: Setting, start: Int, room: PaddingValues, book: Book, colours: Papers, epub: Epub, chosen: Chosen?, onChoose: (Chosen, Boolean) -> Unit, onTap: (Int?) -> Unit, saw: (Int, Int) -> Unit) {
+private fun Scrolled(text: BookText, typesetter: Typesetter, setting: Setting, start: Int, room: PaddingValues, book: Book, colours: Papers, epub: Epub, chosen: Chosen?, onChoose: (Chosen, Boolean) -> Unit, onTap: (Int?) -> Unit, onEnd: () -> Unit, saw: (Int, Int) -> Unit) {
     val list = rememberLazyListState(text.blockAt(start))
     val seen = remember { HashMap<Int, Leaf>() }
     fun leaf(i: Int) = seen.getOrPut(i) { val p = typesetter.piece(text.blocks[i], text.blocks.getOrNull(i - 1), setting); Leaf(listOf(Slice(p, 0, (p.text?.lineCount ?: 1) - 1, p.gap))) }
@@ -308,6 +310,7 @@ private fun Scrolled(text: BookText, typesetter: Typesetter, setting: Setting, s
             val f = list.firstVisibleItemIndex; val slice = leaf(f).slices.single(); val t = slice.piece.text
             val from = slice.piece.block.at + (t?.let { it.getLineStart(it.getLineForVerticalPosition(list.firstVisibleItemScrollOffset - slice.top)) } ?: 0)
             val end = list.layoutInfo.visibleItemsInfo.lastOrNull()?.let { text.blocks[it.index] }
+            if (!list.canScrollForward) onEnd()
             if (from != start) saw(from, if (!list.canScrollForward) text.length else end?.at ?: from)
         }
     }

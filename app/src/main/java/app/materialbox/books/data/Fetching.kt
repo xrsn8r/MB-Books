@@ -82,7 +82,10 @@ class Fetching(
         val c = collections.remove(key) ?: return; val all = now.value[key]?.volumes.orEmpty(); now.update { it - key }
         val mine = Volumes.wanted(all, c.book.info.title)?.takeIf { it in chosen } ?: chosen.singleOrNull()
         for (v in chosen) {
+            // Their names say which series it is, until somebody knows for sure.
+            val series = v.series?.takeIf { v.number != null }?.let { app.materialbox.books.details.InSeries(it, v.number?.toDouble()) }
             val book = if (v === mine) c.book else library.add(attempt { find(v.title, c.book.info.author) }.getOrNull() ?: app.materialbox.books.details.BookInfo(v.title, c.book.info.author))
+            if (series != null) library.series(book.id, series)
             one(book, c, v)
         }
     }

@@ -1,5 +1,6 @@
 package app.materialbox.books.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import app.materialbox.books.data.ShelfKind
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.aspectRatio
@@ -146,8 +147,9 @@ fun ListeningPage(book: Book, sheet: PlayerSheet, height: Float) {
                 RoundButton(Icons.Rounded.SkipNext, "Next chapter", size = 62.dp, fill = clear) { audio.chapters.getOrNull(c + 1)?.let { listening.seekTo(it.startMs) } }
             }
         }
+        val next = rememberNext(book)?.takeIf { !now.playing && at >= audio.lengthMs - 20_000 }
         val more: @Composable () -> Unit = {
-            Row(Modifier.padding(horizontal = 22.dp).fillMaxWidth().frosted(null, CircleShape).padding(8.dp, 7.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            if (next != null) NextUp(next, true, Modifier.padding(horizontal = 22.dp).frosted(null, RoundedCornerShape(26.dp))) { sheet.close() } else Row(Modifier.padding(horizontal = 22.dp).fillMaxWidth().frosted(null, CircleShape).padding(8.dp, 7.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Speed") { asked = "speed" }.padding(16.dp, 13.dp)) { Text(speedText(now.speed), style = MaterialTheme.typography.titleMedium, color = ink) }
                 RoundButton(Icons.Rounded.Bedtime, if (sleep == null) "Sleep timer" else "Sleep timer is on", fill = if (sleep != null) ink else Color.Transparent, tint = if (sleep != null) paper else ink) { asked = "sleep" }
                 RoundButton(ListIcon, "Chapters", fill = Color.Transparent) { asked = "chapters" }

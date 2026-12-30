@@ -4,7 +4,7 @@ import app.materialbox.books.details.bookKey
 import app.materialbox.books.details.plain
 
 /** One book of a collection: [title] for the library, and [number] when the files say which one of a series it is. */
-data class Volume(val title: String, val number: Int?, val files: List<TorBox.RemoteFile>) { val bytes get() = files.sumOf { it.size } }
+data class Volume(val title: String, val number: Int?, val files: List<TorBox.RemoteFile>, val series: String? = null) { val bytes get() = files.sumOf { it.size } }
 
 /** Tells which files of a download are separate books, from their folders and names. When in doubt it's one book. */
 object Volumes {
@@ -58,11 +58,12 @@ object Volumes {
         fun same(p: String) = plain(p).filter { !it.isDigit() }.trim()
         // What every book's name has is the series.
         val shared = pieces.map { p -> p.map(::same).toSet() }.reduce { a, b -> a intersect b }; val writer = plain(author.orEmpty())
+        val series = pieces.first().firstOrNull { p -> same(p) in shared && plain(p) != writer }?.replace(Regex("""\b(complete|collection|box ?set|audiobooks?|(books?|vols?|volumes?|bk)\b[\s.#]*[\d\s\-–]*|\d+(\s*[-–]\s*\d+)?)(?=\W|$)""", RegexOption.IGNORE_CASE), " ")?.replace(Regex("""\s+"""), " ")?.trim(' ', ',', '-', '.', '#')?.takeIf { it.count(Char::isLetter) > 2 }
         return groups.mapIndexed { i, (whole, files) ->
             val own = pieces[i].filter { p -> same(p) !in shared && plain(p) != writer && same(p).let { it.isNotEmpty() && it !in setOf("book", "vol", "volume") } }
             val title = own.firstOrNull()?.replace(Regex("""^(?:(?:book|vol|volume|bk)\b[\s.#]*)?0*\d{1,3}[\s.,:)\-]+(?=\p{L})""", RegexOption.IGNORE_CASE), "")?.replace(Regex("""[,\s]+(?:book|vol|volume|bk)\b[\s.#]*\d{1,3}$""", RegexOption.IGNORE_CASE), "")?.trim()
             val number = (NUMBER.find(whole) ?: FIRST.find(names[i]) ?: pieces[i].firstNotNullOfOrNull { LAST.find(it) })?.groupValues?.get(1)?.toIntOrNull()
-            Volume(title?.ifEmpty { null } ?: names[i], number, files)
+            Volume(title?.ifEmpty { null } ?: names[i], number, files, series)
         }.let { l -> if (l.all { it.number != null }) l.sortedBy { it.number } else l }
     }
 

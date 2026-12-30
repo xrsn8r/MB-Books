@@ -61,30 +61,39 @@ class Details(private val http: OkHttpClient, private val google: String = "http
     @Volatile var order: List<Source> = Source.entries
 
     private val remembered = object : LinkedHashMap<String, Pair<Long, List<BookInfo>>>(16, 0.75f, true) { override fun removeEldestEntry(eldest: Map.Entry<String, Pair<Long, List<BookInfo>>>) = size > 200 }
+    /** What the sources said in passing about the series of books, by their keys. */
+    val series = java.util.concurrent.ConcurrentHashMap<String, InSeries>()
+    /** Takes the series out of a title, and remembers it. */
+    private fun BookInfo.apart(also: String? = null): BookInfo {
+        val (bare, s) = SeriesTitle.split(title); val b = copy(title = bare)
+        (s ?: also?.let { SeriesTitle.split("$title: $it").second })?.let { series.putIfAbsent(b.key, it) }; return b
+    }
     private val appleTurn = Mutex()
     private var appleAt = 0L
+    /** What goes on in the background has a slower turn of its own. */
+    private val quietTurn = Mutex(); private var quietAt = 0L
     /** Apple stops answering for a while after too many questions, and asking on would only make it longer. */
     @Volatile private var appleBack = 0L
 
     /** Books that fit [query]. Throws only when none of the sources could be reached. */
-    suspend fun search(query: String, without: Source? = null): List<BookInfo> {
+    suspend fun search(query: String, without: Source? = null, /** Nobody waits for it, so it must not hold up those who do. */ quiet: Boolean = false): List<BookInfo> {
         val q = query.trim(); if (q.isEmpty()) return emptyList()
-        val answers = coroutineScope { (order - setOfNotNull(without)).map { s -> async { attempt { ask(s, q) } } }.awaitAll() }
+        val answers = coroutineScope { (order - setOfNotNull(without)).map { s -> async { attempt { ask(s, q, quiet) } } }.awaitAll() }
         if (answers.all { it.isFailure }) throw IOException("Can't look up books right now. Check your connection.")
         return merge(answers.map { it.getOrDefault(emptyList()) }).sortedByDescending { score(it, q) }
     }
 
     /** Everything about one book, or null when nobody knows it. */
-    suspend fun find(title: String, author: String?, without: Source? = null): BookInfo? {
+    suspend fun find(title: String, author: String?, without: Source? = null, quiet: Boolean = false): BookInfo? {
         val key = bookKey(title, author); val name = key.substringBefore('/')
-        val all = attempt { search(listOfNotNull(title.replace(Regex("""[(\[].*?[)\]]"""), " ").trim(), author).joinToString(" "), without) }.getOrDefault(emptyList())
+        val all = attempt { search(listOfNotNull(title.replace(Regex("""[(\[].*?[)\]]"""), " ").trim(), author).joinToString(" "), without, quiet) }.getOrDefault(emptyList())
         return all.firstOrNull { it.key == key } ?: if (author == null) all.firstOrNull { it.key.substringBefore('/') == name } else null
     }
 
-    private suspend fun ask(source: Source, q: String): List<BookInfo> {
+    private suspend fun ask(source: Source, q: String, quiet: Boolean): List<BookInfo> {
         val id = "$source ${plain(q)}"
         synchronized(remembered) { remembered[id] }?.let { (at, found) -> if (now() - at < REMEMBER_MS) return found }
-        val found = when (source) { Source.GOOGLE -> askGoogle(q); Source.APPLE -> askApple(q); Source.OPEN -> askOpen(q) } ?: return emptyList()
+        val found = when (source) { Source.GOOGLE -> askGoogle(q); Source.APPLE -> if (quiet) quietTurn.withLock { delay((quietAt + QUIET_PAUSE_MS - now()).coerceIn(0, QUIET_PAUSE_MS)); quietAt = now(); tellApple(q) } else askApple(q); Source.OPEN -> askOpen(q) } ?: return emptyList()
         synchronized(remembered) { remembered[id] = now() to found }
         return found
     }
@@ -104,33 +113,41 @@ class Details(private val http: OkHttpClient, private val google: String = "http
             val cover = (v["imageLinks"] as? JsonObject)?.let { it.text("thumbnail") ?: it.text("smallThumbnail") }
             val rating = (v["averageRating"] as? JsonPrimitive)?.doubleOrNull
             BookInfo(v.text("title") ?: return@mapNotNull null, v.first("authors"), v.text("publishedDate")?.take(4)?.toIntOrNull(), v.text("description")?.let(::prose),
-                cover?.replace("http://", "https://")?.replace("&edge=curl", "")?.replace(Regex("""zoom=\d"""), "zoom=2"), rating = rating, ratings = v.number("ratingsCount")?.toInt(), rated = rating?.let { Source.GOOGLE }, pages = v.number("pageCount")?.toInt()?.takeIf { it > 0 }, genre = v.first("categories"))
+                cover?.replace("http://", "https://")?.replace("&edge=curl", "")?.replace(Regex("""zoom=\d"""), "zoom=2"), rating = rating, ratings = v.number("ratingsCount")?.toInt(), rated = rating?.let { Source.GOOGLE }, pages = v.number("pageCount")?.toInt()?.takeIf { it > 0 }, genre = v.first("categories")).apart(v.text("subtitle"))
         }
     }
 
     /** One question at a time with a pause between them, and none for a while after a refusal. */
     private suspend fun askApple(q: String): List<BookInfo> = appleTurn.withLock {
+        if (now() >= appleBack) { delay((appleAt + APPLE_PAUSE_MS - now()).coerceIn(0, APPLE_PAUSE_MS)); appleAt = now() }
+        tellApple(q)
+    }
+    private suspend fun tellApple(q: String): List<BookInfo> {
         if (now() < appleBack) throw IOException("Apple wants a break")
-        delay((appleAt + APPLE_PAUSE_MS - now()).coerceIn(0, APPLE_PAUSE_MS)); appleAt = now()
         val url = "$apple/search".toHttpUrl().newBuilder().addQueryParameter("term", q).addQueryParameter("media", "audiobook").addQueryParameter("limit", "25").build()
         val answer = try { get(url.toString()) } catch (e: Refused) { appleBack = now() + APPLE_BREAK_MS; throw e }
-        (answer["results"] as? JsonArray).orEmpty().mapNotNull { e ->
+        return (answer["results"] as? JsonArray).orEmpty().mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
             BookInfo(o.text("collectionName")?.replace(Regex("""\s*\((?:un)?abridged\)""", RegexOption.IGNORE_CASE), "") ?: return@mapNotNull null, o.text("artistName"),
-                about = o.text("description")?.let(::prose), square = o.text("artworkUrl100")?.replace("100x100", "600x600"), genre = o.text("primaryGenreName"))
+                about = o.text("description")?.let(::prose), square = o.text("artworkUrl100")?.replace("100x100", "600x600"), genre = o.text("primaryGenreName")).apart()
         }
     }
 
     /** What people read most of one subject, by Open Library. */
     suspend fun popular(subject: String): List<BookInfo> = askOpen("subject:\"$subject\" language:eng", "readinglog").filter { it.cover != null }.distinctBy { it.key }
 
-    private suspend fun askOpen(q: String, sort: String? = null): List<BookInfo> {
-        val url = "$open/search.json".toHttpUrl().newBuilder().addQueryParameter("q", q).apply { if (sort != null) addQueryParameter("sort", sort) }.addQueryParameter("limit", "20").addQueryParameter("fields", "title,author_name,first_publish_year,cover_i,ratings_average,ratings_count,number_of_pages_median,subject").build()
+    /** What an author wrote, the most read first. */
+    suspend fun by(author: String): List<BookInfo> = askOpen("author:\"${author.replace("\"", "")}\"", "readinglog", 100)
+    /** The books of a series Open Library has. */
+    suspend fun inSeries(q: String): List<SeriesBook> = askOpen(q, limit = 100).map { SeriesBook(it, series[it.key]?.number) }
+
+    private suspend fun askOpen(q: String, sort: String? = null, limit: Int = 20): List<BookInfo> {
+        val url = "$open/search.json".toHttpUrl().newBuilder().addQueryParameter("q", q).apply { if (sort != null) addQueryParameter("sort", sort) }.addQueryParameter("limit", "$limit").addQueryParameter("fields", "series_key,series_name,series_position,title,author_name,first_publish_year,cover_i,ratings_average,ratings_count,number_of_pages_median,subject").build()
         return (get(url.toString())["docs"] as? JsonArray).orEmpty().mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
             val rating = (o["ratings_average"] as? JsonPrimitive)?.doubleOrNull
             BookInfo(o.text("title") ?: return@mapNotNull null, o.first("author_name"), o.number("first_publish_year")?.toInt(), cover = o.number("cover_i")?.let { "$covers/b/id/$it-L.jpg" },
-                rating = rating, ratings = o.number("ratings_count")?.toInt(), rated = rating?.let { Source.OPEN }, pages = o.number("number_of_pages_median")?.toInt(), genre = o.first("subject")?.takeIf { it.length <= 30 })
+                rating = rating, ratings = o.number("ratings_count")?.toInt(), rated = rating?.let { Source.OPEN }, pages = o.number("number_of_pages_median")?.toInt(), genre = o.first("subject")?.takeIf { it.length <= 30 }).apart().also { b -> o.first("series_name")?.let { n -> series[b.key] = InSeries(n, SeriesTitle.number(o.first("series_position")), o.first("series_key")?.let { "ol:$it" }) } }
         }
     }
 
@@ -149,6 +166,7 @@ class Details(private val http: OkHttpClient, private val google: String = "http
     companion object {
         private const val REMEMBER_MS = 6 * 3_600_000L
         internal const val APPLE_PAUSE_MS = 3_200L
+        private const val QUIET_PAUSE_MS = 15_000L
         internal const val APPLE_BREAK_MS = 10 * 60_000L
 
         private fun JsonObject.first(key: String) = (this[key] as? JsonArray)?.firstOrNull()?.let { (it as? JsonPrimitive)?.contentOrNull }

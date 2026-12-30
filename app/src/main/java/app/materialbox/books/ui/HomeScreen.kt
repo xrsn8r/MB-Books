@@ -1,5 +1,8 @@
 package app.materialbox.books.ui
 
+import app.materialbox.books.data.SeriesShelf
+import app.materialbox.books.details.numberText
+import app.materialbox.books.details.InSeries
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
@@ -64,8 +67,8 @@ import app.materialbox.common.LocalPageShown
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.launch
 
-/** A page of Home: a book of yours, or one that's suggested. */
-private class Front(val id: String, val info: BookInfo, val cover: String?, val book: Book?, val pick: Pick?)
+/** A page of Home: a book of yours, the next of a series, or one that's suggested. */
+private class Front(val id: String, val info: BookInfo, val cover: String?, val book: Book?, val pick: Pick?, /** It follows one you finished. */ val next: InSeries? = null)
 
 /** The book you're in, as large as it fits. Swipe for the others, and then for what's suggested. */
 @Composable
@@ -78,8 +81,12 @@ fun HomeScreen(room: Dp) {
     val ready = prefs?.aiKey != null && prefs?.aiModel != null
     LaunchedEffect(LocalPageShown.current, ready) { if (ready) app.picks.refreshIfDue() }
     val mine = books.map { it.id }.toSet(); val picks = if (ready) kept?.books.orEmpty().filter { it.info.key !in mine } else emptyList()
+    val lists by app.series.kept.collectAsLive(); val nexts = remember(books, lists) { SeriesShelf.nexts(books, lists) }; val follows = nexts.map { it.info.key }.toSet()
     // A suggestion you want to read keeps its id, so its page stays in front as it becomes yours.
-    val shown = order.mapNotNull { id -> books.firstOrNull { it.id == id } }.map { Front(it.id, it.info, it.cover, it, null) } + picks.map { Front(it.info.key, it.info, it.info.cover ?: it.info.square, null, it) }
+    val shown = order.mapNotNull { id -> books.firstOrNull { it.id == id } }.filter { it.id !in follows }.map { Front(it.id, it.info, it.cover, it, null) }.let { l ->
+        // After the books you're in, and before those you only want to read.
+        val at = l.indexOfLast { it.book?.shelf == ShelfKind.READING } + 1; l.take(at) + nexts.map { Front(it.info.key, it.info, it.book?.cover ?: it.info.cover, it.book, null, it.series) } + l.drop(at)
+    } + picks.filter { it.info.key !in follows }.map { Front(it.info.key, it.info, it.info.cover ?: it.info.square, null, it) }
     if (asking) AskSheet { asking = false }
     if (shown.isEmpty()) {
         Box(Modifier.fillMaxSize().statusBarsPadding().padding(bottom = room), contentAlignment = Alignment.Center) {
@@ -107,13 +114,13 @@ fun HomeScreen(room: Dp) {
                     val accent = rememberLook(f.cover)?.accent(LocalDarkTheme.current) ?: MaterialTheme.colorScheme.primary
                     Column(Modifier.padding(horizontal = 24.dp)) {
                         val chapter = if (b == null) null else (if (b.listenedLast) b.heardChapter?.title else b.readChapter?.title)?.let(::chapterName)
-                        Text(if (b == null) "For you" else if (b.opened > 0 && b.here) listOfNotNull(chapter, percent(b.part)).joinToString(" · ") else if (b.here) "Ready to start" else "Want to read", style = MaterialTheme.typography.titleSmall, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (f.next != null) "Next in ${f.next.name}" + (f.next.number?.let { " · Book ${numberText(it)}" } ?: "") else if (b == null) "For you" else if (b.opened > 0 && b.here) listOfNotNull(chapter, percent(b.part)).joinToString(" · ") else if (b.here) "Ready to start" else "Want to read", style = MaterialTheme.typography.titleSmall, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(f.info.title, style = MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp, lineHeight = 37.sp), color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         f.info.author?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         f.pick?.reason?.ifEmpty { null }?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge, color = ink.copy(alpha = 0.86f), maxLines = 3, overflow = TextOverflow.Ellipsis) }
                         Spacer(Modifier.height(16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                            if (b == null) { PillButton("Want to read", Plus, bright = true) { app.scope.launch { app.library.add(f.info) } }; RoundButton(Icons.Rounded.Close, "Not for me: ${f.info.title}", size = ButtonHeight) { app.scope.launch { app.picks.decline(f.info) } } }
+                            if (b == null) { PillButton("Want to read", Plus, bright = true) { app.scope.launch { app.library.add(f.info, series = f.next) } }; RoundButton(Icons.Rounded.Close, "Not for me: ${f.info.title}", size = ButtonHeight) { app.scope.launch { if (f.next != null) app.series.pass(f.id) else app.picks.decline(f.info) } } }
                             if (b?.text != null) PillButton("Read", ReadIcon, bright = true) { go.read(b.id, null) }
                             if (b?.audio != null) PillButton("Listen", ListenIcon, bright = b.text == null) { app.listening.play(b); go.player() }
                             if (b?.here == false) GetButton(b)

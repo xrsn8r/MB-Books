@@ -1,6 +1,8 @@
 package app.materialbox.books
 
+import app.materialbox.books.player.Heard
 import app.materialbox.books.data.ShelfKind
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.click
 import app.materialbox.books.ai.AiModel
 import kotlinx.coroutines.launch
@@ -134,6 +136,29 @@ class ScreensTest : Pages() {
         // The addon's script is fetched again when it's needed, and still knows what was filled in.
         run { assertEquals("https://shelf.example", container.addons.setting("text", container.addons.settings("text").first())) }
         assertEquals("That isn't a backup of MB Books", runCatching { Backup.read("[]") }.exceptionOrNull()!!.message); org.junit.Assert.assertTrue("newer" in runCatching { Backup.read("{\"mbBooks\":9}") }.exceptionOrNull()!!.message!!)
+    }
+
+    @Test fun aSeriesFromFirstToNext() {
+        series = true; fill(); run { container.library.change("small weather/lane") { it.copy(shelf = ShelfKind.FINISHED, opened = 50) }; findSeries() }; show()
+        assertEquals(3.0, book().series!!.number!!, 0.0); tap("More about Night Ferry"); press("Book 3 of The Harbour"); until("list") { compose.onAllNodesWithText("Book 1 · Finished").fetchSemanticsNodes().isNotEmpty() }; settle(20); shot("series")
+        compose.onNodeWithText("Book 1 · Finished").assertExists(); compose.onNodeWithText("Book 3 · You're looking at it").assertExists(); see("Book 6 · Not out yet")
+        press("Want to read the other one"); until("added") { container.library.books.value!!.any { it.id == "winter garden/lane" && it.series?.number == 5.0 } }
+        // Filled in by hand, and back again.
+        tap("More"); press("Series"); settle(20); shot("series-own", true); compose.onAllNodesWithText("Series").onLast().performClick(); settle(20); shot("series-own", true)
+        compose.onNodeWithContentDescription("Which book it is, like 2").performTextInput("1"); settle(); press("Save"); until("mine") { book().series!!.mine }; run { container.series.forget(ferry) }; until("again") { book().series?.id == "wd:Q1" }
+        tap("Back"); tap("Library"); press("Series"); settle(20); shot("library-series"); compose.onNodeWithText("2 of 6 finished").assertExists(); compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction()).onLast().performScrollToIndex(5); settle(); compose.onNodeWithContentDescription("Moth and Moon, book 6, not in your library").assertExists()
+    }
+
+    @Test fun homeOffersTheNextOne() {
+        series = true; fill(); run { container.library.merge { all -> all.filter { it.id != "lamplighter/lane" }.map { if (it.id == ferry) it.copy(shelf = ShelfKind.FINISHED, heardToMs = 12_000_000) else it } }; findSeries() }; show()
+
+        repeat(6) { if (compose.onAllNodesWithText("Next in The Harbour · Book 4").fetchSemanticsNodes().isEmpty()) { compose.onAllNodes(isRoot()).onFirst().performTouchInput { swipeLeft() }; settle(20) } }
+        compose.onAllNodesWithText("Next in The Harbour · Book 4").onFirst().assertExists(); shot("home-series"); tap("Not for me: The Lamplighter"); until("gone") { compose.onAllNodesWithText("Next in The Harbour", substring = true).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test fun theEndLeadsToTheNextOne() {
+        series = true; fill(); run { container.library.change(ferry) { it.copy(heardToMs = 11_999_000, listenedLast = true) }; findSeries() }; show(); container.listening.pretend(Heard(ferry, playing = false), 11_999_000); settle()
+        player(); until("next") { compose.onAllNodesWithText("Next in The Harbour").fetchSemanticsNodes().isNotEmpty() }; compose.onAllNodesWithText("Get").onLast().assertExists(); shot("listen-next")
     }
 
     @Test fun libraryAndSearch() {

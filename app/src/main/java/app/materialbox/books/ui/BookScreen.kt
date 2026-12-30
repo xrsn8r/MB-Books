@@ -1,5 +1,9 @@
 package app.materialbox.books.ui
 
+import app.materialbox.books.data.SeriesShelf
+import app.materialbox.books.details.seriesKey
+import app.materialbox.books.details.SeriesBook
+import app.materialbox.books.details.InSeries
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -66,7 +70,7 @@ import app.materialbox.books.details.BookInfo
 import app.materialbox.common.attempt
 import kotlinx.coroutines.launch
 
-private enum class Part(val title: String) { CHAPTERS("Chapters"), ABOUT("About"), COPIES("Copies"), SIMILAR("More like this") }
+private enum class Part(val title: String) { CHAPTERS("Chapters"), ABOUT("About"), SERIES("Series"), COPIES("Copies"), SIMILAR("More like this") }
 
 @Composable
 fun BookScreen(given: BookInfo, onBack: () -> Unit) {
@@ -79,6 +83,9 @@ fun BookScreen(given: BookInfo, onBack: () -> Unit) {
     val shown = part ?: if (book?.here == true) Part.CHAPTERS else Part.ABOUT
     val now by app.listening.now.collectAsLive(); val dark = LocalDarkTheme.current; val accent = rememberLook(cover)?.accent(dark) ?: MaterialTheme.colorScheme.primary
     val similar by produceState<List<BookInfo>?>(null, info.key, shown == Part.SIMILAR) { if (shown == Part.SIMILAR && value == null) value = attempt { app.find.search(info.author ?: info.genre ?: info.title) }.getOrDefault(emptyList()).filter { it.key != info.key } }
+    val found by produceState<InSeries?>(null, info.key, book?.series) { if (book?.series == null) value = app.series.of(info) }; val series = if (book?.series != null) book.series.takeIf { it.known } else found
+    val kept by app.series.kept.collectAsLive(); LaunchedEffect(series, info.author) { if (series != null) app.series.list(series, info.author) }
+    val whole = series?.let { kept?.of(it, info.author) }; var naming by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     Backdrop(cover)
     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 66.dp, bottom = dockRoom())) {
@@ -88,6 +95,7 @@ fun BookScreen(given: BookInfo, onBack: () -> Unit) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(info.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp, lineHeight = 31.sp), color = ink, maxLines = 5, overflow = TextOverflow.Ellipsis)
                     info.author?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = accent, maxLines = 2) }
+                    series?.let { Text(it.words(), Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Show the series") { part = Part.SERIES }.padding(vertical = 3.dp), style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                     listOfNotNull(info.year?.toString(), info.genre).joinToString(" · ").ifEmpty { null }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     if (info.rating != null) Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Star, null, Modifier.size(18.dp), tint = Color(0xFFE9B949)); Text(" %.1f ".format(info.rating), style = MaterialTheme.typography.titleSmall, color = ink); Text(info.rated?.title.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = quiet, maxLines = 1) }
                 }
@@ -100,7 +108,7 @@ fun BookScreen(given: BookInfo, onBack: () -> Unit) {
                 Way(info, true, ListenIcon, "Listen", audio?.let { a -> listOfNotNull(book.heardChapter?.title?.let(::chapterName).takeIf { book.heardToMs > 0 }, spoken(a.lengthMs - book.heardToMs) + if (book.heardToMs > 0) " left" else "").joinToString(" · ") }, book, { choosing = true }) { app.listening.play(book!!); go.player() }
             }
             Spacer(Modifier.height(14.dp))
-            Pills(Part.entries.filter { it != Part.COPIES || book?.here == true }.map { it to it.title }, shown) { part = it }
+            Pills(Part.entries.filter { (it != Part.COPIES || book?.here == true) && (it != Part.SERIES || series != null) }.map { it to it.title }, shown) { part = it }
             Spacer(Modifier.height(10.dp))
         }
         when (shown) {
@@ -119,6 +127,11 @@ fun BookScreen(given: BookInfo, onBack: () -> Unit) {
                 val facts = listOfNotNull(info.pages?.let { "$it pages" }, info.ratings?.let { "$it ratings" }).joinToString(" · ")
                 Column(Modifier.padding(24.dp, 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { if (facts.isNotEmpty()) Text(facts, style = MaterialTheme.typography.titleSmall, color = quiet); Text(info.about ?: "Nobody has written about this one yet.", style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp), color = ink.copy(alpha = 0.88f)) }
             }
+            Part.SERIES -> if (series != null) {
+                val rows = whole?.books ?: books.orEmpty().filter { it.series?.known == true && seriesKey(it.series.name, it.info.author) == seriesKey(series.name, info.author) }.sortedBy { it.series?.number ?: 1e9 }.map { SeriesBook(it.info, it.series?.number) }
+                items(rows, key = { "series " + it.info.key }) { x -> val mine = books?.firstOrNull { it.id == x.info.key }; SeriesRow(x, mine, x.info.key == info.key) { if (x.info.key != info.key) go.book(mine?.info ?: x.info) } }
+                item { if (whole == null) Quiet("Nobody has the whole list of ${series.name}. These are the ones in your library."); SeriesAdd(series, rows.filter { x -> books?.none { it.id == x.info.key } == true && SeriesShelf.out(x) }) }
+            }
             Part.COPIES -> item {
                 book?.text?.let { t -> Line("Book", "EPUB · ${size(t.bytes)} · ${t.from}", Modifier.padding(horizontal = 6.dp), start = { Icon(ReadIcon, null, tint = quiet) }) { RoundButton(Icons.Rounded.Delete, "Delete the book's file") { app.scope.launch { app.library.removeFiles(book.id, false) } } } }
                 book?.audio?.let { a -> Line("Audiobook", "${spoken(a.lengthMs)} · ${size(a.bytes)} · ${a.from}", Modifier.padding(horizontal = 6.dp), start = { Icon(ListenIcon, null, tint = quiet) }) { RoundButton(Icons.Rounded.Delete, "Delete the audiobook's files") { app.scope.launch { if (now.book == book.id) app.listening.stop(); app.library.removeFiles(book.id, true) } } } }
@@ -134,9 +147,11 @@ fun BookScreen(given: BookInfo, onBack: () -> Unit) {
     TopVeil(list.canScrollBackward)
     Row(Modifier.statusBarsPadding().padding(18.dp, 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { RoundButton(BackIcon, "Back", fill = Color.Black.copy(alpha = if (dark) 0.35f else 0.12f), onClick = onBack); RoundButton(Icons.Rounded.MoreHoriz, "More", fill = Color.Black.copy(alpha = if (dark) 0.35f else 0.12f)) { more = true } }
     choosing?.let { CopiesSheet(info, it) { choosing = null } }
+    if (naming && book != null) SeriesSheet(book) { naming = false }
     if (more) GlassSheet({ more = false }) { close ->
         SheetTitle(info.title)
-        ShelfKind.entries.forEach { k -> Choice(when (k) { ShelfKind.READING -> "Reading"; ShelfKind.WANT -> "Want to read"; ShelfKind.FINISHED -> "Finished" }, null, book?.shelf == k) { app.scope.launch { val id = app.library.add(info, k).id; app.library.change(id) { it.copy(shelf = k) } }; close() } }
+        ShelfKind.entries.forEach { k -> Choice(when (k) { ShelfKind.READING -> "Reading"; ShelfKind.WANT -> "Want to read"; ShelfKind.FINISHED -> "Finished" }, null, book?.shelf == k) { app.scope.launch { val id = app.library.add(info, k, series).id; app.library.change(id) { it.copy(shelf = k) } }; close() } }
+        if (book != null) Line("Series", book.series?.takeIf { it.known }?.words() ?: "Not in one", Modifier.padding(horizontal = 6.dp), { close(); naming = true })
         if (book != null) Line("Remove from library", if (app.sync.account.collectAsLive().value != null) "On all your devices, with its files" else if (book.here) "Also deletes its files from this phone" else null, Modifier.padding(horizontal = 6.dp), { app.scope.launch { if (now.book == book.id) app.listening.stop(); listOf(true, false).forEach { app.fetching.forget(app.fetching.key(book.id, it)) }; app.library.remove(book.id) }; close() }) { Icon(Icons.Rounded.Delete, null, tint = quiet) }
         Spacer(Modifier.height(16.dp))
     }

@@ -1,5 +1,6 @@
 package app.materialbox.books.sync
 
+import app.materialbox.books.details.InSeries
 import app.materialbox.books.addons.Addons
 import app.materialbox.books.addons.Installed
 import app.materialbox.books.addons.Repository
@@ -43,12 +44,13 @@ class SyncedBooks(private val library: Library, /** Books removed on another dev
     @Serializable private data class Mark(val from: Int, val to: Int, val text: String, val of: Int = 0)
     @Serializable private data class Page(val place: Int, val of: Int = 0)
 
-    override val kinds = setOf(BOOK, PLACE, MARK, PAGE)
+    override val kinds = setOf(BOOK, PLACE, MARK, PAGE, SERIES)
 
     override suspend fun entries(): Map<Id, JsonElement> = buildMap {
         for (b in library.load()) {
             put(Id(BOOK, b.id), json.encodeToJsonElement(Entry.serializer(), Entry(b.info, b.shelf, b.added, b.speed)))
             if (b.opened > 0 || b.readTo > 0 || b.heardToMs > 0) put(Id(PLACE, b.id), json.encodeToJsonElement(Place.serializer(), Place(b.readTo, b.textLength, b.heardToMs, b.audioLength, b.opened, b.listenedLast)))
+            b.series?.let { put(Id(SERIES, b.id), json.encodeToJsonElement(InSeries.serializer(), it)) }
             for (h in b.highlights) put(Id(MARK, "${b.id}\n${h.at}"), json.encodeToJsonElement(Mark.serializer(), Mark(h.from, h.to, h.text, b.textLength)))
             for (p in b.bookmarks) put(Id(PAGE, "${b.id}\n${p.made}"), json.encodeToJsonElement(Page.serializer(), Page(p.place, b.textLength)))
         }
@@ -69,6 +71,7 @@ class SyncedBooks(private val library: Library, /** Books removed on another dev
                     PLACE -> v?.read(Place.serializer())?.let { p -> by[id] = b.counting(p.readOf).let { x ->
                         x.copy(readTo = scaled(p.read, p.readOf, x.textLength), heardToMs = scaled(p.heard, p.heardOf, x.audio?.lengthMs ?: p.heardOf), heardOf = x.audio?.lengthMs ?: p.heardOf, opened = p.opened, listenedLast = p.listened)
                     } }
+                    SERIES -> { val s = v?.read(InSeries.serializer()); if (v == null || s != null) by[id] = b.copy(series = s) }
                     MARK -> { val m = v?.read(Mark.serializer()); if (at != null && (v == null || m != null)) by[id] = b.counting(m?.of ?: 0).let { x ->
                         x.copy(highlights = (x.highlights.filter { it.at != at } + listOfNotNull(m?.let { Highlight(scaled(it.from, it.of, x.textLength), scaled(it.to, it.of, x.textLength), it.text, at) })).sortedBy { it.from })
                     } }
@@ -85,7 +88,7 @@ class SyncedBooks(private val library: Library, /** Books removed on another dev
     /** Without a text of its own, a book counts in the one that's read elsewhere. */
     private fun Book.counting(of: Int) = if (text == null && of > 0) inEdition(of) else this
 
-    internal companion object { const val BOOK = "book"; const val PLACE = "place"; const val MARK = "mark"; const val PAGE = "bookmark"; private val ORDER = listOf(BOOK, PLACE, MARK, PAGE) }
+    internal companion object { const val BOOK = "book"; const val PLACE = "place"; const val MARK = "mark"; const val PAGE = "bookmark"; const val SERIES = "series"; private val ORDER = listOf(BOOK, PLACE, MARK, PAGE, SERIES) }
 }
 
 /** Where copies come from: the repositories, and the addons with what you filled in for them. */

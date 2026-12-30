@@ -1,5 +1,6 @@
 package app.materialbox.books.ui
 
+import app.materialbox.books.details.seriesKey
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -32,19 +33,23 @@ import app.materialbox.books.data.ShelfKind
 fun LibraryScreen(room: Dp) {
     val app = LocalAppContainer.current; val go = LocalGo.current
     val all by app.library.books.collectAsLive(); val books = all ?: return
-    /** Empty for everything; "here" for what's on the phone. */
+    /** Empty for everything; "here" for what's on the phone, "series" for whole series. */
     var kind by rememberSaveable { mutableStateOf("") }
-    val shown = books.filter { kind == "" || (if (kind == "here") it.here else it.shelf.name == kind) }.sortedByDescending { maxOf(it.opened, it.added) }
+    val kept by app.series.kept.collectAsLive()
+    val series = remember(books) { books.filter { it.series?.known == true }.groupBy { seriesKey(it.series!!.name, it.info.author) }.values.sortedByDescending { l -> l.maxOf { maxOf(it.opened, it.added) } } }
+    val shown = if (kind == "series") emptyList() else books.filter { kind == "" || (if (kind == "here") it.here else it.shelf.name == kind) }.sortedByDescending { maxOf(it.opened, it.added) }
     val lit = remember(books) { books.maxByOrNull { maxOf(it.opened, it.added) }?.cover }
     Backdrop(lit, strength = 0.75f, until = 0.4f)
     LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp, WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 18.dp, 24.dp, room + 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.wide(24.dp)) {
                 PageTitle("Library") { AddFiles { RoundButton(Plus, "Add books from this phone", onClick = it) } }
-                Pills(listOf("" to "All") + ShelfKind.entries.map { it.name to it.title } + ("here" to "Offline"), kind, Modifier.padding(top = 14.dp, bottom = 14.dp)) { kind = it }
+                Pills(listOf("" to "All") + ShelfKind.entries.map { it.name to it.title } + ("series" to "Series") + ("here" to "Offline"), kind, Modifier.padding(top = 14.dp, bottom = 14.dp)) { kind = it }
             }
         }
-        if (shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { if (books.isEmpty()) Nothing("Your library is empty", "Books you want to read, are reading or have finished all live here.", Modifier.padding(top = 60.dp)) { PillButton("Find a book", Icons.Rounded.Search, bright = true, onClick = go.search) } else Nothing("Nothing here", "None of your books fit this.", Modifier.padding(top = 60.dp)) }
+        if (kind == "series") items(series, key = { "series " + it.first().id }, span = { GridItemSpan(maxLineSpan) }) { l -> SeriesCard((l.firstOrNull { it.series!!.id != null } ?: l.first()).series!!.name, l, kept?.of(l.first()), Modifier.wide(6.dp).padding(bottom = 10.dp).animateItem()) }
+        if (kind == "series" && series.isEmpty() && books.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Nothing("No series yet", "Series of the books in your library show up here. You can also fill one in from the menu of a book.", Modifier.padding(top = 60.dp)) }
+        else if (shown.isEmpty() && series.none { kind == "series" }) item(span = { GridItemSpan(maxLineSpan) }) { if (books.isEmpty()) Nothing("Your library is empty", "Books you want to read, are reading or have finished all live here.", Modifier.padding(top = 60.dp)) { PillButton("Find a book", Icons.Rounded.Search, bright = true, onClick = go.search) } else Nothing("Nothing here", "None of your books fit this.", Modifier.padding(top = 60.dp)) }
         items(shown, key = { it.id }) { b -> SmallBook(b.info, b.cover, Modifier.animateItem(), b.part, b.audio != null) { go.book(b.info) } }
     }
 }

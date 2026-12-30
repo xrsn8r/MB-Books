@@ -18,6 +18,7 @@ import app.materialbox.books.data.TextCopy
 import app.materialbox.books.data.ThemeMode
 import app.materialbox.books.data.restore
 import app.materialbox.books.details.BookInfo
+import app.materialbox.books.details.InSeries
 import app.materialbox.books.sync.BooksSync
 import app.materialbox.books.sync.SyncedAddons
 import app.materialbox.books.sync.SyncedBooks
@@ -113,6 +114,15 @@ class SyncTest {
         a.library.remove(ferry.key); a.prefs.update { it.copy(googleKey = null) }; a.sync.sync(); b.sync.sync()
         assertEquals(listOf(boats.key), b.library.load().map { it.id }); assertFalse(file.exists()); assertEquals(setOf(ferry.key), b.gone); assertNull(b.prefs.get().googleKey)
         if (real == null) { for (word in listOf("Ferry", "Ivy", "moths", "g-key", "box-token", a.sync.state.value.key!!)) assertFalse(word, word in fake.seenText); fake.seenText.setLength(0); a.sync.sync(); b.sync.sync(); assertFalse("Nothing more to send", "\"updatedAt\"" in fake.seenText) }
+    }
+
+    @Test fun seriesSyncToo() = runBlocking {
+        val a = Phone().start(); a.library.add(ferry); val b = Phone().start()
+        a.signIn(); a.library.series(ferry.key, InSeries("The Harbour", 3.0, "wd:Q1")); a.sync.sync(); b.signIn(by = a); b.sync.sync()
+        assertEquals(InSeries("The Harbour", 3.0, "wd:Q1"), b.book().series)
+        // What's filled in by hand reaches the other one, and what a phone finds by itself doesn't undo it.
+        b.change { it.copy(series = InSeries("Boats", 1.0, mine = true)) }; b.sync.sync(); a.sync.sync(); assertEquals("Boats", a.book().series!!.name); a.library.series(ferry.key, InSeries("The Harbour", 3.0, "wd:Q1")); a.sync.sync(); b.sync.sync(); assertEquals("Boats", b.book().series!!.name)
+        b.change { it.copy(series = null) }; b.sync.sync(); a.sync.sync(); assertEquals(null, a.book().series)
     }
 
     @Test fun aDamagedFileRemovesNothing() = runBlocking {

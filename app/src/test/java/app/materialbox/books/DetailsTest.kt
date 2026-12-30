@@ -6,6 +6,9 @@ import app.materialbox.books.details.Source
 import app.materialbox.books.details.bookKey
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -54,6 +57,12 @@ class DetailsTest {
         // A key added later counts at once, though the others' answers are remembered.
         val before = asked.size; details.key = "k"
         assertEquals(Source.GOOGLE, details.search("Night  ferry").first().rated); assertEquals(before + 1, asked.size)
+    }
+
+    /** The background waits 15 seconds between two questions; somebody who searches meanwhile doesn't. */
+    @Test fun searchesDontWaitForTheBackground() = runBlocking {
+        details.search("one", quiet = true); val slow = launch(Dispatchers.Default) { details.search("two", quiet = true) }; delay(300); val from = System.nanoTime()
+        details.search("three"); assertTrue(System.nanoTime() - from < 2_500_000_000); assertTrue(slow.isActive); slow.cancel()
     }
 
     @Test fun appleGetsABreak() = runBlocking {

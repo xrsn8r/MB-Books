@@ -68,6 +68,11 @@ abstract class Pages {
                 at == "/search.json" -> titles.mapIndexed { i, t -> """{"title":"$t","author_name":["Ivy Lane"],"first_publish_year":${1920 + i},"cover_i":$i,"ratings_average":3.9,"ratings_count":120}""" }.joinToString(",", """{"docs":[""", "]}").toByteArray()
                 at == "/box/torrents/createtorrent" -> """{"success":true,"data":{"torrent_id":7}}""".toByteArray()
                 at == "/box/torrents/mylist" -> listOf("Night Ferry", "Low Water", "The Far Shore", "Paper Boats", "Kites over Moss").mapIndexed { i, t -> """{"id":$i,"name":"Tide Books 1-5/Tide ${i + 1} - $t.m4b","size":${900 + i * 70}000000}""" }.joinToString(",", """{"success":true,"data":{"id":7,"cached":true,"files":[""", "]}}").toByteArray()
+                at == "/sparql" -> {
+                    val q = java.net.URLDecoder.decode(x.requestBody.readBytes().decodeToString(), "UTF-8"); fun row(vararg v: Pair<String, String>) = v.joinToString(",", "{", "}") { (k, t) -> """"$k":{"value":"$t"}""" }
+                    (if (!series) emptyList() else if ("?t ?aLabel" in q) harbour.filter { "\"$it\"" in q }.map { row("t" to it, "aLabel" to "Ivy Lane", "s" to "/Q1", "sLabel" to "The Harbour", "n" to "${harbour.indexOf(it) + 1}") }
+                    else if ("wd:Q1" in q) harbour.mapIndexed { i, t -> row("b" to "$i", "bLabel" to t, "n" to "${i + 1}", "aLabel" to "Ivy Lane", "d" to if (i == 5) "2999-01-01T00:00:00Z" else "19${20 + i}-01-01T00:00:00Z") } else emptyList()).joinToString(",", """{"results":{"bindings":[""", "]}}").toByteArray()
+                }
                 at == "/repo.json" -> """{"name":"My shelves","extensions":[${addon("text", "My server", "\"ebook\"")},${addon("both", "Archive shelf", "\"ebook\",\"audiobook\"")}]}""".toByteArray()
                 at == "/text.js" -> """__cinderExport = { id: "text", resolve() { return { debridLink: "magnet:?xt=urn:btih:00" }; }, getSettings() { return [{ id: "server", label: "Server address", type: "text" }, { id: "big", label: "Large files too", type: "toggle" }]; }, search(q) { return [{ id: "1", title: "Night Ferry", author: "Ivy Lane", format: "epub", size: "0.9 MB" }, { id: "2", language: "English", title: "Night Ferry, annotated", author: "Ivy Lane", format: "epub", size: "3.1 MB" }, { id: "3", title: "Night Ferry", author: "Ivy Lane", format: "pdf", size: "41 MB" }, { id: "4", language: "de", title: "Nachtfähre", author: "Ivy Lane", format: "epub", size: "1.1 MB" }]; }, getDiscoverSections() { return [{ id: "new", title: "New on my server" }]; }, getDiscoverItems() { return [{ id: "9", title: "Kites", author: "Ivy Lane" }]; } };""".toByteArray()
                 at == "/both.js" -> """__cinderExport = { id: "both", getSettings() { return [{ id: "service", label: "Connected service needed", type: "label", subtitle: "Only looks for audiobooks." }, { id: "check", label: "Check the website", type: "webview" }]; }, search(q) { throw new Error("Closed today"); } };""".toByteArray()
@@ -77,12 +82,15 @@ abstract class Pages {
         }
         executor = java.util.concurrent.Executors.newCachedThreadPool(); start()
     }
+    /** A made-up series, for tests about those: then only its books are in the library, as Apple is asked for others, which takes its time. */
+    @Volatile protected var series = false
+    protected val harbour = listOf("Small Weather", "Kites", "Night Ferry", "The Lamplighter", "Winter Garden", "Moth and Moon")
     /** What the model says, and what it was sent. */
     protected val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
     @Volatile protected var answer = """Here: {"books":[{"title":"Winter Garden","author":"Ivy Lane","reason":"You finish quiet books by the sea, and this one keeps that stillness through a long winter."},{"title":"Moth and Moon","author":"Ivy Lane","reason":"It has the night-time wandering you liked in Night Ferry."},{"title":"Night Ferry","author":"Ivy Lane","reason":"Already yours."},{"title":"A Book That Isn't","author":"Nobody Real","reason":"Made up."}]}"""
     protected val home = "http://127.0.0.1:${server.address.port}"
     protected val app get() = RuntimeEnvironment.getApplication()
-    protected val container by lazy { AppContainer(app, Details(OkHttpClient(), home, home, home, home), torBoxBase = "$home/box", aiBase = "$home/ai") }
+    protected val container by lazy { AppContainer(app, Details(OkHttpClient(), home, home, home, home), torBoxBase = "$home/box", aiBase = "$home/ai", wikidata = home) }
     protected val ferry = "night ferry/lane"
 
     /** Its graphics have to be loaded on this thread first: from another one they stop everything. */
@@ -112,6 +120,7 @@ abstract class Pages {
         val infos = titles.mapIndexed { i, t -> BookInfo(t, "Ivy Lane", 1920 + i, "Every night at eleven a small ferry leaves for an island that isn't on any map.\n\nOne summer, Alex buys a ticket.", "$home/b/id/$i-L.jpg", rating = 3.9, ratings = 120, rated = Source.GOOGLE, pages = 180, genre = "Fiction") }
         val file = epub(); val text = Epub(file).read()
         infos.take(8).forEachIndexed { i, info ->
+            if (series && info.title !in harbour) return@forEachIndexed
             val b = container.library.add(info)
             if (i < 4) container.library.file(b.id, false, "book.epub").apply { parentFile!!.mkdirs(); file.copyTo(this, true) }
             container.library.change(b.id) { x -> x.copy(shelf = listOf(ShelfKind.READING, ShelfKind.READING, ShelfKind.READING, ShelfKind.READING, ShelfKind.WANT, ShelfKind.WANT, ShelfKind.FINISHED, ShelfKind.WANT)[i], opened = if (i < 4) 100L - i else 0, added = 50L - i, readTo = if (i < 4) text.chapters[(3 - i).coerceAtLeast(0)].from + 1 - 1 else 0,
@@ -123,6 +132,8 @@ abstract class Pages {
         container.listening.pretend(Heard(), 0)
         compose.setContent { CompositionLocalProvider(LocalAppContainer provides container) { BooksTheme(mode, black) { AppRoot() } } }; settle()
     }
+    /** Off this thread, whose clock stands still. */
+    protected suspend fun findSeries() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { container.series.look() }
     protected fun book(id: String = ferry) = container.library.books.value!!.single { it.id == id }
     protected fun tap(label: String) { compose.onAllNodesWithContentDescription(label).onFirst().performClick(); settle() }
     protected fun press(text: String) { compose.onAllNodesWithText(text).onFirst().performClick(); settle() }

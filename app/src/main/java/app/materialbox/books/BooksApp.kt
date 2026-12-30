@@ -1,5 +1,7 @@
 package app.materialbox.books
 
+import app.materialbox.books.details.SeriesFinder
+import app.materialbox.books.data.SeriesShelf
 import app.materialbox.books.sync.BooksSync
 import app.materialbox.books.sync.SyncedAddons
 import app.materialbox.books.sync.SyncedBooks
@@ -64,7 +66,7 @@ open class BooksApp : Application(), SingletonImageLoader.Factory {
 }
 
 /** Everything that lives as long as the app does. */
-class AppContainer(app: Application, val details: Details? = null, torBoxBase: String = "https://api.torbox.app/v1/api", aiBase: String = "https://openrouter.ai/api/v1") {
+class AppContainer(app: Application, val details: Details? = null, torBoxBase: String = "https://api.torbox.app/v1/api", aiBase: String = "https://openrouter.ai/api/v1", wikidata: String = "https://query.wikidata.org") {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).build()
     val coverHttp by lazy { http.newBuilder().addInterceptor(Covers()).build() }
@@ -75,6 +77,7 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     val addons = Addons(dir, http)
     val find = details ?: Details(http)
     val genres = Genres(dir, find)
+    val series = SeriesShelf(dir, SeriesFinder(http, find, wikidata), library, scope)
     private val router = OpenRouter(http, aiBase)
     val picks = Picks(dir, router, find, library, prefs, scope)
     val torBox = TorBox(http, torBoxBase) { prefs.value.value?.torBox }
@@ -96,6 +99,7 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
             sync.start(merge(library.books, addons.state, addons.changes, picks.kept.map { it?.declined }, prefs.value), prefs.damaged || library.damaged || addons.damaged || picks.damaged)
             keySync.start(sync.state.map { it.signedIn }); sync.request()
             library.tidy()
+            series.start()
         }
     }
 
