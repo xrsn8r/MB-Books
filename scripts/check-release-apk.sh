@@ -8,13 +8,13 @@ MAPPING=app/build/outputs/mapping/release/mapping.txt
 DEX=$("$ANALYZER" dex packages --defined-only "$APK")
 status=0
 # Navigation looks these up by reflection while the app starts: each needs its instance and serializer.
-for route in HomeRoute SearchRoute LibraryRoute SettingsRoute AddonsRoute; do
+for route in HomeRoute SearchRoute LibraryRoute WorksRoute SettingsRoute AddonsRoute; do
   short=$(sed -n "s/^app\.materialbox\.books\.ui\.$route -> \(.*\):$/\1/p" "$MAPPING")
   if [ -n "$short" ] && grep -qE "[[:space:]]${short//./\\.} .*INSTANCE" <<< "$DEX" && grep -qE "[[:space:]]${short//./\\.} .*serializer\(\)" <<< "$DEX"; then echo "route kept: $route"
   else echo "::error::R8 removed parts of $route; the app would crash at launch"; status=1; fi
 done
 # Pages that take details have their serializer in a companion instead.
-for route in BookRoute ReadRoute GenreRoute ListRoute; do
+for route in BookRoute WorkRoute ReadRoute GenreRoute ListRoute; do
   if grep -qE "app\.materialbox\.books\.ui\.$route\\\$Companion .*serializer\(\)" <<< "$DEX"; then echo "route kept: $route"
   else echo "::error::R8 removed parts of $route; the app would crash at launch"; status=1; fi
 done

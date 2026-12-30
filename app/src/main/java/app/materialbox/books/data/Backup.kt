@@ -25,7 +25,7 @@ data class Backup(val mbBooks: Int, val entries: List<Entry> = emptyList(), val 
         private const val FORM = 1
 
         suspend fun of(app: AppContainer, keys: Boolean): Backup {
-            val all = app.bookParts.entries() + app.addonParts.entries(settings = keys) + app.declinedParts.entries() + app.settingParts.entries().filterKeys { keys || it.key != SyncedSettings.GOOGLE }
+            val all = app.bookParts.entries() + app.readParts.entries() + app.addonParts.entries(settings = keys) + app.declinedParts.entries() + app.settingParts.entries().filterKeys { keys || it.key != SyncedSettings.GOOGLE }
             val p = app.prefs.get()
             return Backup(FORM, all.map { (id, v) -> Entry(id.kind, id.key, v) }, p.aiModel, p.aiKey.takeIf { keys })
         }
@@ -41,9 +41,9 @@ data class Backup(val mbBooks: Int, val entries: List<Entry> = emptyList(), val 
 
 /** Settings are replaced. Books, addons and what you marked are added to what's here, and of a book that's in both, the place you were at last counts. */
 suspend fun AppContainer.restore(b: Backup) {
-    val here = (bookParts.entries() + addonParts.entries() + declinedParts.entries())
+    val here = (bookParts.entries() + readParts.entries() + addonParts.entries() + declinedParts.entries())
     fun JsonElement.opened() = runCatching { jsonObject["opened"]?.jsonPrimitive?.longOrNull }.getOrNull() ?: 0
     val new = b.entries.filter { e -> val mine = here[Id(e.kind, e.key)]; mine == null || e.kind == SyncedBooks.PLACE && e.value.opened() > mine.opened() }.map { Change(Id(it.kind, it.key), it.value) }
-    for (part in listOf(bookParts, addonParts, declinedParts, settingParts)) new.filter { it.id.kind in part.kinds && part.knows(it.id) }.takeIf { it.isNotEmpty() }?.let { part.apply(it) }
+    for (part in listOf(bookParts, readParts, addonParts, declinedParts, settingParts)) new.filter { it.id.kind in part.kinds && part.knows(it.id) }.takeIf { it.isNotEmpty() }?.let { part.apply(it) }
     prefs.update { p -> p.copy(aiKey = b.aiKey ?: p.aiKey, aiModel = b.aiModel ?: p.aiModel) }
 }

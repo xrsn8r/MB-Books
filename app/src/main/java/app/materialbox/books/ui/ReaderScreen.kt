@@ -126,6 +126,7 @@ fun ReaderScreen(id: String, at: Int?, onBack: () -> Unit, onListen: (Book) -> U
     val app = LocalAppContainer.current
     val books by app.library.books.collectAsLive(); val book = books?.firstOrNull { it.id == id }
     val prefs by app.prefs.value.collectAsLive(); val reading = prefs?.reading ?: Reading()
+    if (book?.comic != null && book.text == null) { ComicScreen(book, onBack); return }
     val epub = remember(id) { mutableStateOf<Epub?>(null) }
     val text by produceState<Result<BookText>?>(null, id, book?.text) {
         val copy = book?.text ?: return@produceState
@@ -350,10 +351,10 @@ private fun ContentsSheet(book: Book, text: BookText, place: Int, onClose: () ->
 }
 
 @Composable
-private fun KeepAwake() { val view = LocalView.current; DisposableEffect(view) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } } }
+internal fun KeepAwake() { val view = LocalView.current; DisposableEffect(view) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } } }
 
 @Composable
-private fun HideSystemBars(hide: Boolean) {
+internal fun HideSystemBars(hide: Boolean) {
     val window = LocalActivity.current?.window ?: return; val bars = remember(window) { WindowCompat.getInsetsController(window, window.decorView) }
     DisposableEffect(bars, hide) {
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

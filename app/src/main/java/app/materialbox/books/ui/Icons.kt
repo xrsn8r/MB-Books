@@ -1,5 +1,6 @@
 package app.materialbox.books.ui
 
+import androidx.compose.material.icons.rounded.AutoAwesomeMosaic
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
@@ -14,3 +15,5 @@ internal val ReadIcon = Icons.AutoMirrored.Rounded.MenuBook
 internal val ListenIcon = Icons.Rounded.Headphones
 internal val ListIcon = Icons.AutoMirrored.Rounded.FormatListBulleted
 internal val BackIcon = Icons.AutoMirrored.Rounded.ArrowBack
+/** Pages with panels. */
+internal val MangaIcon = Icons.Rounded.AutoAwesomeMosaic

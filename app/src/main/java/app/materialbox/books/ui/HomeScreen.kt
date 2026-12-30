@@ -1,5 +1,6 @@
 package app.materialbox.books.ui
 
+import app.materialbox.books.details.Print
 import app.materialbox.books.data.SeriesShelf
 import app.materialbox.books.details.numberText
 import app.materialbox.books.details.InSeries
@@ -74,7 +75,7 @@ private class Front(val id: String, val info: BookInfo, val cover: String?, val 
 @Composable
 fun HomeScreen(room: Dp) {
     val app = LocalAppContainer.current; val go = LocalGo.current; val scope = rememberCoroutineScope()
-    val all by app.library.books.collectAsLive(); val books = all ?: return
+    val all by app.library.books.collectAsLive(); val books = (all ?: return).filter { it.info.code == null }
     // Stays in place while you're here, also when another book is opened.
     val order = rememberSaveable(books.map { it.id }.toSet().hashCode(), LocalPageShown.current) { ArrayList(books.filter { it.shelf != ShelfKind.FINISHED }.sortedWith(compareByDescending<Book> { it.opened }.thenByDescending { it.here }.thenByDescending { it.added }).take(12).map { it.id }) }
     val prefs by app.prefs.value.collectAsLive(); val kept by app.picks.kept.collectAsLive(); val work by app.picks.work.collectAsLive(); var asking by rememberSaveable { mutableStateOf(false) }
@@ -168,8 +169,8 @@ fun Fetch.short() = if (problem != null) "Try again" else if (volumes.isNotEmpty
 
 /** Lets you pick books from the phone. [button] gets what opens the picker. */
 @Composable
-fun AddFiles(button: @Composable (() -> Unit) -> Unit) {
+fun AddFiles(/** For one of the two in the other section. */ print: Print? = null, button: @Composable (() -> Unit) -> Unit) {
     val app = LocalAppContainer.current; val go = LocalGo.current
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files -> if (files.isNotEmpty()) go.say("Adding…") { "Added ${app.import(files).info.title}" } }
-    button { pick.launch(arrayOf("application/epub+zip", "audio/*", "application/zip", "application/octet-stream")) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files -> if (files.isNotEmpty()) go.say("Adding…") { "Added ${app.import(files, print).info.title}" } }
+    button { pick.launch(arrayOf("application/epub+zip", "audio/*", "application/zip", "application/vnd.comicbook+zip", "application/x-cbz", "application/octet-stream")) }
 }

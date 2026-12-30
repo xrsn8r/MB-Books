@@ -1,5 +1,7 @@
 package app.materialbox.books.sync
 
+import app.materialbox.books.data.Followed
+import app.materialbox.books.data.Reads
 import app.materialbox.books.details.InSeries
 import app.materialbox.books.addons.Addons
 import app.materialbox.books.addons.Installed
@@ -86,9 +88,16 @@ class SyncedBooks(private val library: Library, /** Books removed on another dev
     }
 
     /** Without a text of its own, a book counts in the one that's read elsewhere. */
-    private fun Book.counting(of: Int) = if (text == null && of > 0) inEdition(of) else this
+    private fun Book.counting(of: Int) = if (text == null && comic == null && of > 0) inEdition(of) else this
 
     internal companion object { const val BOOK = "book"; const val PLACE = "place"; const val MARK = "mark"; const val PAGE = "bookmark"; const val SERIES = "series"; private val ORDER = listOf(BOOK, PLACE, MARK, PAGE, SERIES) }
+}
+
+/** The manga and light novels you keep. Their volumes are books. Lists of volumes stay out: every device can look those up. */
+class SyncedReads(private val reads: Reads) : Synced {
+    override val kinds = setOf("work")
+    override suspend fun entries() = reads.load().associate { Id("work", it.work.id) to json.encodeToJsonElement(Followed.serializer(), it.copy(work = it.work.copy(tomes = emptyList()), asked = 0)) }
+    override suspend fun apply(changes: List<Change>) = reads.merge(changes.mapNotNull { it.value?.read(Followed.serializer()) }, changes.gone())
 }
 
 /** Where copies come from: the repositories, and the addons with what you filled in for them. */
