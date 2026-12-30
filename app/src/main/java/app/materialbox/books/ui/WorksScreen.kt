@@ -53,6 +53,7 @@ import app.materialbox.books.data.Reads
 import app.materialbox.books.data.ShelfKind
 import app.materialbox.books.details.BookInfo
 import app.materialbox.books.details.Print
+import app.materialbox.books.manga.Chapters
 import app.materialbox.books.details.Work
 import app.materialbox.books.details.numberText
 import app.materialbox.books.details.volume
@@ -109,14 +110,15 @@ fun WorksScreen(query: String, room: Dp) {
 @Composable
 private fun GoOn(f: Followed, mine: List<Book>) {
     val go = LocalGo.current; val w = f.work; val at = Reads.current(w, f, mine); val b = mine.firstOrNull { it.info.volume == at }
+    val app = LocalAppContainer.current; val lists by app.chapters.state.collectAsLive(); val c = if (Reads.byChapter(f, mine)) Chapters.current(f.chapters!!, lists?.by?.get(w.id)?.all.orEmpty()) else null; val byChapter = Reads.byChapter(f, mine)
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClickLabel = "Open") { go.work(w) }, verticalAlignment = Alignment.CenterVertically) {
         BookCover(w.face, w.cover, Modifier.width(134.dp), RoundedCornerShape(14.dp), spine = false)
         Column(Modifier.weight(1f).padding(start = 18.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             val accent = rememberLook(w.cover)?.accent(LocalDarkTheme.current) ?: MaterialTheme.colorScheme.primary
-            Text(if (at == null) "You've read them all" else listOfNotNull("Volume ${numberText(at)}", b?.part?.takeIf { it > 0f && b.shelf == ShelfKind.READING }?.let(::percent)).joinToString(" · "), style = MaterialTheme.typography.titleSmall, color = accent)
+            Text(if (byChapter) c?.label?.replaceFirstChar { it.uppercase() } ?: "You're up to date" else if (at == null) "You've read them all" else listOfNotNull("Volume ${numberText(at)}", b?.part?.takeIf { it > 0f && b.shelf == ShelfKind.READING }?.let(::percent)).joinToString(" · "), style = MaterialTheme.typography.titleSmall, color = accent, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(w.title, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 23.sp, lineHeight = 28.sp), color = ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
             w.author?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            Spacer(Modifier.height(7.dp)); if (at != null) VolumeButton(w, at, b)
+            Spacer(Modifier.height(7.dp)); if (byChapter) { if (c != null) PillButton("Read", ReadIcon, bright = true) { go.chapter(w.id, c.key) } } else if (at != null) VolumeButton(w, at, b)
         }
     }
 }

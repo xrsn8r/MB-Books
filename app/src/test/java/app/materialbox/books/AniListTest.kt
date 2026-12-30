@@ -4,6 +4,7 @@ import app.materialbox.books.data.AniList
 import app.materialbox.books.data.Far
 import app.materialbox.books.data.Library
 import app.materialbox.books.data.Link
+import app.materialbox.books.data.Linked
 import app.materialbox.books.data.Locker
 import app.materialbox.books.data.Reads
 import app.materialbox.books.data.ShelfKind
@@ -38,7 +39,7 @@ class AniListTest {
     private data class On(val title: String, val volumes: Int?, val ended: Boolean, val next: Int? = null, val format: String = "NOVEL")
     private val there = mapOf(1 to On("Tide Mage: Part 1", 3, true, 2), 2 to On("Tide Mage: Part 2", 4, true, 3), 3 to On("Tide Mage: Part 3", null, false), 10 to On("Lantern Street", 5, true, format = "MANGA"), 11 to On("Salt and Thunder", null, false, format = "MANGA"), 12 to On("Paper Dragons", 2, true, format = "MANGA"))
     /** What the account has: status and volumes. */
-    private val list = ConcurrentHashMap<Int, Pair<String, Int>>(); private val sent = CopyOnWriteArrayList<String>(); @Volatile private var good = "token" + "t".repeat(30); @Volatile private var down = false
+    private val list = ConcurrentHashMap<Int, Pair<String, Int>>(); private val chapters = ConcurrentHashMap<Int, Int>(); private val sent = CopyOnWriteArrayList<String>(); @Volatile private var good = "token" + "t".repeat(30); @Volatile private var down = false
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { x ->
             val q = x.requestBody.readBytes().decodeToString(); val key = x.requestHeaders.getFirst("Authorization")?.removePrefix("Bearer "); fun n(k: String) = Regex("\"$k\":(\\d+)").find(q)!!.groupValues[1].toInt()
@@ -46,8 +47,8 @@ class AniListTest {
             val (code, data) = when {
                 down -> 500 to "{}"; key != null && key != good -> 400 to """{"errors":[{"message":"Invalid token","status":400}]}"""
                 "Viewer" in q -> 200 to """{"Viewer":{"name":"Alex"}}"""
-                "SaveMediaListEntry" in q -> { val s = Regex("\"s\":\"(\\w+)\"").find(q)!!.groupValues[1]; list[n("m")] = s to n("v"); sent += "${n("m")} $s ${n("v")}"; 200 to """{"SaveMediaListEntry":{"id":1}}""" }
-                "mediaListEntry" in q -> 200 to """{"Page":{"media":[${Regex("\"ids\":\\[([\\d,]*)]").find(q)!!.groupValues[1].split(',').map(String::toInt).joinToString { i -> media(i, there[i]!!, ""","mediaListEntry":${list[i]?.let { """{"status":"${it.first}","progressVolumes":${it.second}}""" }}""") }}]}}"""
+                "SaveMediaListEntry" in q -> { val s = Regex("\"s\":\"(\\w+)\"").find(q)!!.groupValues[1]; list[n("m")] = s to n("v"); val c = if ("\"c\":" in q) n("c") else null; c?.let { chapters[n("m")] = it }; sent += "${n("m")} $s ${n("v")}" + (c?.let { " ch $it" } ?: ""); 200 to """{"SaveMediaListEntry":{"id":1}}""" }
+                "mediaListEntry" in q -> 200 to """{"Page":{"media":[${Regex("\"ids\":\\[([\\d,]*)]").find(q)!!.groupValues[1].split(',').map(String::toInt).joinToString { i -> media(i, there[i]!!, ""","mediaListEntry":${list[i]?.let { """{"status":"${it.first}","progress":${chapters[i] ?: 0},"progressVolumes":${it.second}}""" }}${if (i == 12) ""","chapters":14""" else ""}""") }}]}}"""
                 "relations" in q -> there[n("id")]!!.let { o -> 200 to """{"Media":${media(n("id"), o, ""","relations":{"edges":[{"relationType":"SIDE_STORY","node":{"id":99,"type":"MANGA","format":"NOVEL"}}${o.next?.let { """,{"relationType":"SEQUEL","node":{"id":$it,"type":"MANGA","format":"NOVEL"}}""" }.orEmpty()}]}""")}}""" }
                 else -> { val s = Regex("\"q\":\"([^\"]*)\"").find(q)!!.groupValues[1]; 200 to """{"Page":{"media":[${there.filter { it.value.title.contains(s, true) && (it.value.format == "NOVEL") == ("format:NOVEL" in q) }.entries.joinToString { media(it.key, it.value) }}]}}""" }
             }
@@ -83,6 +84,13 @@ class AniListTest {
         // Further there than here, and what's finished there stays that way.
         list[11] = "PAUSED" to 9; reads.seen(s, 4.0, true); list[12] = "COMPLETED" to 0; reads.seen(p, 1.0, true); ani.send(); assertTrue("$sent", sent.isEmpty())
         reads.seen(s, 10.0, true); ani.send(); assertEquals(listOf("11 CURRENT 10"), sent.toList()); sent.clear(); reads.seen(s, 3.0, false); ani.send(); assertTrue("Unread here changes nothing there", sent.isEmpty()); assertEquals(Far(10), ani.state.value!!.sent[11])
+    }
+
+    @Test fun chaptersCountToo() = runBlocking {
+        val p = have(manga(12)); val s = have(manga(11)); signIn(); val at = { w: Work -> Linked(5, "Lighthouse", "/s/${w.anilist}", w.title) }; reads.link(p.id, at(p)); reads.link(s.id, at(s)); ani.send(); assertTrue("Only found so far", sent.isEmpty())
+        reads.chapter(s.id, "1", 3); reads.chapters(p.id, listOf("1", "2", "3.5"), true); ani.send(); assertEquals(listOf("11 CURRENT 0", "12 CURRENT 0 ch 3"), sent.sorted()); sent.clear()
+        chapters[11] = 40; reads.chapters(s.id, listOf("12"), true); ani.send(); assertTrue("Further there than here", sent.isEmpty()); reads.chapters(p.id, (4..14).map { "$it" }, true, last = true); ani.send(); assertEquals(listOf("12 COMPLETED 0 ch 14"), sent.toList())
+        assertEquals(ShelfKind.FINISHED, reads.kept.value!!.works.first { it.work.id == p.id }.shelf)
     }
 
     @Test fun partsOfOneNovel() = runBlocking {

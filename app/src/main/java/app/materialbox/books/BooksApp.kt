@@ -58,6 +58,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import app.materialbox.books.manga.Chapters
+import app.materialbox.books.manga.ExtensionFiles
+import app.materialbox.books.manga.Extensions
+import app.materialbox.books.manga.PhoneExtensions
+import eu.kanade.tachiyomi.network.NetworkHelper
 import okhttp3.OkHttpClient
 
 open class BooksApp : Application(), SingletonImageLoader.Factory {
@@ -74,7 +79,7 @@ open class BooksApp : Application(), SingletonImageLoader.Factory {
 }
 
 /** Everything that lives as long as the app does. */
-class AppContainer(app: Application, val details: Details? = null, torBoxBase: String = "https://api.torbox.app/v1/api", aiBase: String = "https://openrouter.ai/api/v1", wikidata: String = "https://query.wikidata.org", works: Works? = null, aniList: (AppContainer.() -> AniList)? = null) {
+class AppContainer(app: Application, val details: Details? = null, torBoxBase: String = "https://api.torbox.app/v1/api", aiBase: String = "https://openrouter.ai/api/v1", wikidata: String = "https://query.wikidata.org", works: Works? = null, aniList: (AppContainer.() -> AniList)? = null, extensionFiles: ExtensionFiles? = null) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).build()
     val coverHttp by lazy { http.newBuilder().addInterceptor(Covers()).build() }
@@ -88,6 +93,8 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     val series = SeriesShelf(dir, SeriesFinder(http, find, wikidata), library, scope)
     val works = works ?: Works(http)
     val reads = Reads(dir, this.works, library, scope)
+    val extensions = Extensions(app, dir, http, extensionFiles ?: PhoneExtensions(app)).also { Extensions.prepare(app, NetworkHelper(app)) }
+    val chapters = Chapters(dir, app.cacheDir, extensions, reads)
     val aniList = aniList?.invoke(this) ?: AniList(dir, this.works, reads, library, scope, PhoneLocker("anilist"))
     private val router = OpenRouter(http, aiBase)
     val picks = Picks(dir, router, find, library, prefs, scope)
@@ -106,7 +113,7 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     init {
         scope.launch { prefs.get(); prefs.value.collect { p -> if (p != null) { find.key = p.googleKey; find.order = p.sources } } }
         scope.launch {
-            prefs.get(); library.load(); addons.load(); picks.load(); reads.load()
+            prefs.get(); library.load(); addons.load(); picks.load(); reads.load(); extensions.load(); chapters.load()
             withContext(Dispatchers.IO) { BooksSync.takeOver(File(dir, "sync.json"), File(dir, "account.json")) }
             sync.start(merge(library.books, reads.kept, addons.state, addons.changes, picks.kept.map { it?.declined }, prefs.value), prefs.damaged || library.damaged || addons.damaged || picks.damaged || reads.damaged)
             keySync.start(sync.state.map { it.signedIn }); sync.request()

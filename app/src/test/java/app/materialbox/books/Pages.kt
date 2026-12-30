@@ -31,7 +31,10 @@ import app.materialbox.books.details.Details
 import app.materialbox.books.details.Source
 import app.materialbox.books.details.Works
 import app.materialbox.books.player.Heard
+import app.materialbox.books.manga.ExtensionFiles
+import app.materialbox.books.manga.Inspected
 import app.materialbox.books.text.Epub
+import app.materialbox.testext.Lighthouse
 import app.materialbox.books.ui.AppRoot
 import app.materialbox.books.ui.BooksTheme
 import app.materialbox.books.ui.LocalAppContainer
@@ -43,6 +46,7 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.robolectric.RuntimeEnvironment
@@ -96,7 +100,9 @@ abstract class Pages {
     @Volatile protected var answer = """Here: {"books":[{"title":"Winter Garden","author":"Ivy Lane","reason":"You finish quiet books by the sea, and this one keeps that stillness through a long winter."},{"title":"Moth and Moon","author":"Ivy Lane","reason":"It has the night-time wandering you liked in Night Ferry."},{"title":"Night Ferry","author":"Ivy Lane","reason":"Already yours."},{"title":"A Book That Isn't","author":"Nobody Real","reason":"Made up."}]}"""
     protected val home: String = "http://127.0.0.1:${server.address.port}"
     protected val app get() = RuntimeEnvironment.getApplication()
-    protected val container by lazy { AppContainer(app, Details(OkHttpClient(), home, home, home, home), torBoxBase = "$home/box", aiBase = "$home/ai", wikidata = home, works = Works(OkHttpClient(), "$home/ani", "$home/rn", "$home/rnp"), aniList = { AniList(RuntimeEnvironment.getApplication().filesDir, works, reads, library, scope, object : Locker { override fun lock(text: String) = text.reversed(); override fun open(locked: String) = locked.reversed() }, pauseMs = 0) }) }
+    protected val container by lazy { AppContainer(app, Details(OkHttpClient(), home, home, home, home), torBoxBase = "$home/box", aiBase = "$home/ai", wikidata = home, extensionFiles = extensionFiles, works = Works(OkHttpClient(), "$home/ani", "$home/rn", "$home/rnp"), aniList = { AniList(RuntimeEnvironment.getApplication().filesDir, works, reads, library, scope, object : Locker { override fun lock(text: String) = text.reversed(); override fun open(locked: String) = locked.reversed() }, pauseMs = 0) }) }
+    /** Every file is the made-up extension of testext, signed by whom the list says. */
+    private val extensionFiles = object : ExtensionFiles { override fun inspect(apk: File) = Inspected("x.light", 3, 1.6, "ab".repeat(32), emptyList()); override fun open(apk: File, what: Inspected) = listOf(Lighthouse()) }
     protected val ferry = "night ferry/lane"
 
     /** Its graphics have to be loaded on this thread first: from another one they stop everything. */
@@ -104,7 +110,7 @@ abstract class Pages {
     @After fun stop() { server.stop(0) }
 
     protected fun settle(times: Int = 12) = repeat(times) { Thread.sleep(25); shadowOf(Looper.getMainLooper()).idle(); compose.waitForIdle() }
-    protected fun until(what: String, done: () -> Boolean) { val end = System.nanoTime() + 20_000_000_000; while (!done()) { settle(1); assertTrue(what, System.nanoTime() < end) } }
+    protected fun until(what: String, done: () -> Boolean) { val end = System.nanoTime() + 20_000_000_000; while (!done()) { settle(1); if (System.nanoTime() > end) fail("$what never came. There is: " + compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Text)).fetchSemanticsNodes().joinToString("|") { it.config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString("") }) } }
     protected fun run(work: suspend () -> Unit) { var done = false; var wrong: Throwable? = null; container.scope.launch { try { work() } catch (e: Throwable) { wrong = e }; done = true }; val end = System.nanoTime() + 20_000_000_000; while (!done && System.nanoTime() < end) { Thread.sleep(5); shadowOf(Looper.getMainLooper()).idle() }; wrong?.let { throw it }; assertTrue(done) }
     protected fun shot(name: String, sheet: Boolean = false) { val dir = System.getenv("MB_SHOTS") ?: return; settle(20); val b = (if (sheet) compose.onNode(isDialog()) else compose.onAllNodes(isRoot()).onFirst()).captureToImage().asAndroidBitmap(); File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
 

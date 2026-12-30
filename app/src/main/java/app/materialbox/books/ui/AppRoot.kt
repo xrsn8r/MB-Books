@@ -100,6 +100,9 @@ import kotlinx.serialization.Serializable
 @Serializable internal data object LibraryRoute
 @Serializable internal data object SettingsRoute
 @Serializable internal data object AddonsRoute
+@Serializable internal data object ExtensionsRoute
+@Serializable internal data class ChapterRoute(val work: String, val key: String)
+@Serializable internal data class SiteRoute(val url: String)
 @Serializable internal data class BookRoute(val book: String)
 @Serializable internal data object WorksRoute
 @Serializable internal data class WorkRoute(val work: String)
@@ -111,13 +114,14 @@ import kotlinx.serialization.Serializable
 class Go(
     val book: (BookInfo) -> Unit, val read: (id: String, at: Int?) -> Unit, val player: () -> Unit, val search: () -> Unit, val addons: () -> Unit, val genre: (Genre) -> Unit, val shelf: (Addons.Shelf) -> Unit,
     /** Does something slow, and tells what came of it at the bottom of the screen. */ val say: (String, suspend () -> String) -> Unit, val work: (Work) -> Unit,
+    val extensions: () -> Unit, val chapter: (work: String, key: String) -> Unit, /** Shows a site in the app itself. */ val site: (String) -> Unit,
 )
 val LocalGo = staticCompositionLocalOf<Go> { error("Go not provided") }
 
 private val tabs = listOf(DockItem("Home", Icons.Rounded.Home, Icons.Rounded.Home), DockItem("Search", Icons.Rounded.Search, Icons.Rounded.Search), DockItem("Library", ReadIcon, ReadIcon), DockItem("Manga and light novels", MangaIcon, MangaIcon), DockItem("Settings", Icons.Rounded.Tune, Icons.Rounded.Tune))
 private val routes = listOf(HomeRoute, SearchRoute, LibraryRoute, WorksRoute, SettingsRoute)
 private fun tabOf(e: NavBackStackEntry?) = routes.indexOfFirst { e?.destination?.hasRoute(it::class) == true }
-private fun hasDock(e: NavBackStackEntry?) = e?.destination?.let { !it.hasRoute<ReadRoute>() && !it.hasRoute<AddonsRoute>() } ?: true
+private fun hasDock(e: NavBackStackEntry?) = e?.destination?.let { !it.hasRoute<ReadRoute>() && !it.hasRoute<ChapterRoute>() && !it.hasRoute<AddonsRoute>() && !it.hasRoute<ExtensionsRoute>() && !it.hasRoute<SiteRoute>() } ?: true
 
 private val LocalDockRoom = staticCompositionLocalOf { 0.dp }
 /** How much of the bottom of a page is under the bar. */
@@ -136,7 +140,8 @@ fun AppRoot() {
     val go = remember(nav) {
         val work = { w: Work -> nav.navigate(WorkRoute(AppJson.encodeToString(w.copy(tomes = emptyList())))) { launchSingleTop = true } }
         Go({ b -> if (b.code != null) app.reads.kept.value?.works?.firstOrNull { it.work.id == b.workId }?.let { work(it.work) } ?: Unit else nav.navigate(BookRoute(AppJson.encodeToString(b))) { launchSingleTop = true } }, { id, at -> nav.navigate(ReadRoute(id, at ?: -1)) { launchSingleTop = true } }, { ask(); sheet.open() }, { tab(1) }, { nav.navigate(AddonsRoute) { launchSingleTop = true } }, { nav.navigate(GenreRoute(it.name)) }, { nav.navigate(ListRoute(it.addon.id, it.id, it.title)) },
-            { first, work -> scope.launch { said = first; said = attempt { work() }.getOrElse { it.message ?: "That didn't work" }; delay(3500); said = null } }, work)
+            { first, work -> scope.launch { said = first; said = attempt { work() }.getOrElse { it.message ?: "That didn't work" }; delay(3500); said = null } }, work,
+            { nav.navigate(ExtensionsRoute) { launchSingleTop = true } }, { w, k -> nav.navigate(ChapterRoute(w, k)) { launchSingleTop = true } }, { nav.navigate(SiteRoute(it)) { launchSingleTop = true } })
     }
     LaunchedEffect(Unit) { app.news.collect { said = it; delay(3500); if (said == it) said = null } }
     LaunchedEffect(Unit) { app.listening.connect(); app.opened.collect { uri -> go.say("Adding…") { val b = app.scope.async { app.import(listOf(uri)) }.await(); go.book(b.info); "Added ${b.info.title}" } } }
@@ -158,6 +163,9 @@ fun AppRoot() {
                 composable<BookRoute> { e -> SlidingPage(slides, page) { val b = remember { AppJson.decodeFromString<BookInfo>(e.toRoute<BookRoute>().book) }; BookScreen(b) { nav.popBackStack() } } }
                 composable<ReadRoute> { e -> val r = e.toRoute<ReadRoute>(); SlidingPage(slides, page) { ReaderScreen(r.id, r.at.takeIf { it >= 0 }, { nav.popBackStack() }) { go.player() } } }
                 composable<AddonsRoute> { SlidingPage(slides, page) { AddonsScreen { nav.popBackStack() } } }
+                composable<ExtensionsRoute> { SlidingPage(slides, page) { ExtensionsScreen { nav.popBackStack() } } }
+                composable<ChapterRoute> { e -> val r = e.toRoute<ChapterRoute>(); SlidingPage(slides, page) { ChapterScreen(r.work, r.key) { nav.popBackStack() } } }
+                composable<SiteRoute> { e -> SlidingPage(slides, page) { SiteScreen(e.toRoute<SiteRoute>().url) { nav.popBackStack() } } }
                 composable<GenreRoute> { e -> val g = Genre.valueOf(e.toRoute<GenreRoute>().genre); SlidingPage(slides, page) { ShelfScreen(g.title, { app.genres.load(g) }) { nav.popBackStack() } } }
                 composable<ListRoute> { e -> val r = e.toRoute<ListRoute>(); SlidingPage(slides, page) { ShelfScreen(r.title, { app.addons.state.value?.books?.firstOrNull { it.addon.id == r.addon }?.let { a -> app.addons.open(Addons.Shelf(a.addon, r.id, r.title)) }.orEmpty().map { BookInfo(it.title, it.author, about = it.about, cover = it.cover) } }) { nav.popBackStack() } } }
             }

@@ -8,13 +8,13 @@ MAPPING=app/build/outputs/mapping/release/mapping.txt
 DEX=$("$ANALYZER" dex packages --defined-only "$APK")
 status=0
 # Navigation looks these up by reflection while the app starts: each needs its instance and serializer.
-for route in HomeRoute SearchRoute LibraryRoute WorksRoute SettingsRoute AddonsRoute; do
+for route in HomeRoute SearchRoute LibraryRoute WorksRoute SettingsRoute AddonsRoute ExtensionsRoute; do
   short=$(sed -n "s/^app\.materialbox\.books\.ui\.$route -> \(.*\):$/\1/p" "$MAPPING")
   if [ -n "$short" ] && grep -qE "[[:space:]]${short//./\\.} .*INSTANCE" <<< "$DEX" && grep -qE "[[:space:]]${short//./\\.} .*serializer\(\)" <<< "$DEX"; then echo "route kept: $route"
   else echo "::error::R8 removed parts of $route; the app would crash at launch"; status=1; fi
 done
 # Pages that take details have their serializer in a companion instead.
-for route in BookRoute WorkRoute ReadRoute GenreRoute ListRoute; do
+for route in BookRoute WorkRoute ReadRoute GenreRoute ListRoute ChapterRoute SiteRoute; do
   if grep -qE "app\.materialbox\.books\.ui\.$route\\\$Companion .*serializer\(\)" <<< "$DEX"; then echo "route kept: $route"
   else echo "::error::R8 removed parts of $route; the app would crash at launch"; status=1; fi
 done
@@ -26,6 +26,11 @@ done
 # The addons' engine is native code that calls back into these by name.
 if grep -qE "^C .*com\.dokar\.quickjs\.QuickJs$" <<< "$DEX"; then echo "class kept: QuickJs"
 else echo "::error::R8 removed or renamed the addon engine"; status=1; fi
+# Mihon extensions are compiled against these, by name.
+for cls in eu.kanade.tachiyomi.source.online.HttpSource eu.kanade.tachiyomi.source.model.SChapter eu.kanade.tachiyomi.network.NetworkHelper eu.kanade.tachiyomi.network.JavaScriptEngine app.cash.quickjs.QuickJs uy.kohesive.injekt.InjektKt rx.Observable okhttp3.OkHttpClient org.jsoup.nodes.Document kotlinx.serialization.json.Json kotlin.text.StringsKt androidx.preference.ListPreference; do
+  if grep -qE "^C .*[[:space:]]${cls//./\\.}$" <<< "$DEX"; then echo "extensions can use: $cls"
+  else echo "::error::R8 removed or renamed $cls; Mihon extensions would fail"; status=1; fi
+done
 FILES=$(unzip -l "$APK")
 for abi in arm64-v8a armeabi-v7a x86_64; do
   if grep -q "lib/$abi/libquickjs.so" <<< "$FILES"; then echo "engine included: $abi"

@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
@@ -108,6 +109,7 @@ fun AddonsScreen(onBack: () -> Unit) {
                 }
             }
         }
+        item { GlassCard(Modifier.padding(horizontal = 18.dp).padding(top = 22.dp)) { Line("Manga extensions", "Read chapters from sites, with extensions made for Mihon", onClick = go.extensions) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = quiet) } } }
         item {
             SmallHeading("Book details come from", Modifier.padding(top = 24.dp, bottom = 10.dp))
             GlassCard(Modifier.padding(horizontal = 18.dp)) {

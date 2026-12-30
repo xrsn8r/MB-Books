@@ -47,11 +47,11 @@ data class Link(val entries: List<Entry> = emptyList(), /** Nobody could tell, s
 
 /** How far you are with an [Entry]. */
 @Serializable
-data class Far(val volumes: Int, val done: Boolean = false) { fun beyond(o: Far?) = o == null || volumes > o.volumes || done && !o.done }
+data class Far(val volumes: Int, val done: Boolean = false, val chapters: Int = 0) { fun beyond(o: Far?) = o == null || volumes > o.volumes || chapters > o.chapters || done && !o.done }
 
 /**
  * Tells AniList how far you are with manga and light novels. It only goes there: nothing on AniList changes what's here,
- * and a volume count is never made lower there. The sign-in opens nearly all of an account, so it's locked to this phone,
+ * and a count of volumes or chapters is never made lower there. The sign-in opens nearly all of an account, so it's locked to this phone,
  * and isn't in backups or the sync.
  */
 class AniList(dir: File, private val works: Works, private val reads: Reads, private val library: Library, private val scope: CoroutineScope, private val locker: Locker, private val site: String = "https://anilist.co", private val pauseMs: Long = 3_000, private val now: () -> Long = System::currentTimeMillis) {
@@ -96,10 +96,10 @@ class AniList(dir: File, private val works: Works, private val reads: Reads, pri
     fun request() { wake.trySend(Unit) }
     private fun signedIn(k: Kept) = k.token != null && !k.over && k.until > now()
 
-    /** The series you've started, with the highest volume you finished. */
-    private fun far(books: List<Book>, all: List<Followed>): Map<String, Double> {
+    /** The series you've started, with the highest volume and chapter you finished. */
+    private fun far(books: List<Book>, all: List<Followed>): Map<String, Pair<Double, Int>> {
         val by = books.filter { it.info.code != null }.groupBy { it.info.workId }
-        return all.mapNotNull { f -> val mine = by[f.work.id].orEmpty().filter { it.shelf != ShelfKind.WANT }; if (mine.isEmpty()) null else f.work.id to (mine.filter { it.shelf == ShelfKind.FINISHED }.maxOfOrNull { it.info.volume ?: 0.0 } ?: 0.0) }.toMap()
+        return all.mapNotNull { f -> val mine = by[f.work.id].orEmpty().filter { it.shelf != ShelfKind.WANT }; val c = f.chapters; if (mine.isEmpty() && (c == null || c.opened == 0L)) null else f.work.id to ((mine.filter { it.shelf == ShelfKind.FINISHED }.maxOfOrNull { it.info.volume ?: 0.0 } ?: 0.0) to (c?.top ?: 0.0).toInt()) }.toMap()
     }
 
     /** Sends what's new. */
@@ -109,7 +109,7 @@ class AniList(dir: File, private val works: Works, private val reads: Reads, pri
         try {
             var wrong: Throwable? = null; val all = reads.load(); val want = LinkedHashMap<Entry, Far>()
             for ((id, last) in far(library.load(), all)) {
-                val w = all.first { it.work.id == id }.work; val link = attempt { link(w) }.getOrElse { if (it is AniListSignedOut) throw it; wrong = it; null } ?: continue; for (e in link.entries) part(e, last)?.let { if (it.beyond(store.get().sent[e.id])) want[e] = it }
+                val w = all.first { it.work.id == id }.work; val link = attempt { link(w) }.getOrElse { if (it is AniListSignedOut) throw it; wrong = it; null } ?: continue; for (e in link.entries) part(e, last.first, last.second)?.let { if (it.beyond(store.get().sent[e.id])) want[e] = it }
             }
             for (some in want.entries.chunked(50)) {
                 val there = there(some.map { it.key.id }, token)
@@ -117,9 +117,9 @@ class AniList(dir: File, private val works: Works, private val reads: Reads, pri
                     // Signed out meanwhile, or somebody else is in.
                     if (store.get().token != k.token) return@withLock
                     val t = there[e.id]
-                    if (t != null) step(far, t)?.let { (status, volumes) ->
+                    if (t != null) step(far, t)?.let { (status, volumes, chapters) ->
                         delay(pauseMs)
-                        works.ask("mutation(\$m:Int,\$s:MediaListStatus,\$v:Int){SaveMediaListEntry(mediaId:\$m,status:\$s,progressVolumes:\$v){id}}", buildJsonObject { put("m", e.id); put("s", status); put("v", volumes) }, token)
+                        works.ask("mutation(\$m:Int,\$s:MediaListStatus,\$v:Int,\$c:Int){SaveMediaListEntry(mediaId:\$m,status:\$s,progressVolumes:\$v,progress:\$c){id}}", buildJsonObject { put("m", e.id); put("s", status); put("v", volumes); if (chapters > 0) put("c", chapters) }, token)
                     }
                     store.update { if (it.token != k.token) it else it.copy(sent = it.sent + (e.id to far), last = now()) }
                 }
@@ -128,16 +128,17 @@ class AniList(dir: File, private val works: Works, private val reads: Reads, pri
         } catch (e: AniListSignedOut) { store.update { if (it.token != k.token) it else it.copy(over = true) }; throw e }
     }
 
-    private class There(val volumes: Int?, val ended: Boolean, val status: String?, val progress: Int)
+    private class There(val volumes: Int?, val chapters: Int?, val ended: Boolean, val status: String?, val progress: Int, val read: Int)
     private suspend fun there(ids: List<Int>, token: String): Map<Int, There> {
-        val answer = works.ask("query(\$ids:[Int]){Page(perPage:50){media(id_in:\$ids,type:MANGA){id volumes status mediaListEntry{status progressVolumes}}}}", buildJsonObject { put("ids", buildJsonArray { ids.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }) }, token)
-        return media(answer).associate { o -> val m = o["mediaListEntry"] as? JsonObject; o.number("id")!!.toInt() to There(o.number("volumes")?.toInt(), o.text("status") == "FINISHED", m?.text("status"), m?.number("progressVolumes")?.toInt() ?: 0) }
+        val answer = works.ask("query(\$ids:[Int]){Page(perPage:50){media(id_in:\$ids,type:MANGA){id volumes chapters status mediaListEntry{status progress progressVolumes}}}}", buildJsonObject { put("ids", buildJsonArray { ids.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }) }, token)
+        return media(answer).associate { o -> val m = o["mediaListEntry"] as? JsonObject; o.number("id")!!.toInt() to There(o.number("volumes")?.toInt(), o.number("chapters")?.toInt(), o.text("status") == "FINISHED", m?.text("status"), m?.number("progressVolumes")?.toInt() ?: 0, m?.number("progress")?.toInt() ?: 0) }
     }
-    /** What to change there, if anything. What's finished there stays finished, and a volume count only goes up. */
-    private fun step(far: Far, t: There): Pair<String, Int>? {
-        val volumes = maxOf(t.progress, if (t.volumes != null && t.volumes > 0) minOf(far.volumes, t.volumes) else far.volumes); val done = t.ended && t.volumes != null && volumes >= t.volumes
-        val status = when { t.status == "COMPLETED" -> return null; done -> "COMPLETED"; t.status == "REPEATING" -> "REPEATING"; volumes > t.progress || t.status == null || t.status == "PLANNING" -> "CURRENT"; else -> return null }
-        return if (status == t.status && volumes == t.progress) null else status to volumes
+    /** What to change there, if anything. What's finished there stays finished, and counts only go up. */
+    private fun step(far: Far, t: There): Triple<String, Int, Int>? {
+        val chapters = if (far.chapters == 0) 0 else maxOf(t.read, if (t.chapters != null && t.chapters > 0) minOf(far.chapters, t.chapters) else far.chapters); val more = chapters > t.read
+        val volumes = maxOf(t.progress, if (t.volumes != null && t.volumes > 0) minOf(far.volumes, t.volumes) else far.volumes); val done = t.ended && (t.volumes != null && volumes >= t.volumes || t.chapters != null && t.chapters > 0 && chapters >= t.chapters)
+        val status = when { t.status == "COMPLETED" -> return null; done -> "COMPLETED"; t.status == "REPEATING" -> "REPEATING"; volumes > t.progress || more || t.status == null || t.status == "PLANNING" -> "CURRENT"; else -> return null }
+        return if (status == t.status && volumes == t.progress && !more) null else Triple(status, volumes, chapters)
     }
 
     private suspend fun link(w: Work): Link {
@@ -163,9 +164,9 @@ class AniList(dir: File, private val works: Works, private val reads: Reads, pri
         }
         return all
     }
-    private fun part(e: Entry, last: Double): Far? {
+    private fun part(e: Entry, last: Double, chapters: Int): Far? {
         val n = floor(last).toInt() - e.from + 1; if (n < 0 || n == 0 && e.from > 1) return null
-        val v = if (e.volumes != null && e.volumes > 0) minOf(n, e.volumes) else n; return Far(v, e.ended && e.volumes != null && v >= e.volumes)
+        val v = if (e.volumes != null && e.volumes > 0) minOf(n, e.volumes) else n; return Far(v, e.ended && e.volumes != null && v >= e.volumes, chapters)
     }
 
     /** What it could be, to choose from. */

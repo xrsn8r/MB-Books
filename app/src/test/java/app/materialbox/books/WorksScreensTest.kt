@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -21,8 +22,11 @@ import app.materialbox.books.data.ShelfKind
 import app.materialbox.books.data.ThemeMode
 import app.materialbox.books.data.Way
 import app.materialbox.books.details.Print
+import app.materialbox.testext.Lighthouse
 import app.materialbox.books.details.Work
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -77,6 +81,48 @@ class WorksScreensTest : Pages() {
     @Test fun oneLongStrip() {
         fill(); keep(); run { container.reads.way("manga|al:100", Way.STRIP) }; show(); open(); compose.onNodeWithContentDescription("Page 5").assertExists(); shot("manga-strip")
         compose.onAllNodes(isRoot()).onFirst().performTouchInput { swipeUp(height * 0.8f, height * 0.2f) }; settle(40); assert(volume().readTo > 3) { "It keeps where you are: ${volume().readTo}" }
+    }
+
+    /** The site that the made-up extension reads. It first wants to know who's there when [guarded]. */
+    @Volatile private var guarded = false; @Volatile private var chapters = 6
+    private val site = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0).apply {
+        createContext("/") { x ->
+            val at = x.requestURI.path; val ours = x.requestHeaders.getFirst("Referer")?.startsWith("http://127.0.0.1") == true
+            val b: ByteArray = when {
+                at == "/repo.json" -> """{"meta":{"name":"Harbour extensions","shortName":"H","website":"https://a.example","signingKeyFingerprint":"${"ab".repeat(32)}"}}""".toByteArray()
+                at == "/index.min.json" -> (listOf("Lighthouse" to "x.light", "Tidepool" to "x.tide", "Moonreader" to "x.moon").joinToString(",", "[", ",") { (n, p) -> """{"name":"Tachiyomi: $n","pkg":"$p","apk":"$p.apk","lang":"en","code":3,"version":"1.6.3","nsfw":0,"sources":[]}""" } + """{"name":"Old Pier","pkg":"x.old","apk":"x.apk","lang":"en","code":3,"version":"1.4.3","nsfw":0},{"name":"Late Night","pkg":"x.late","apk":"x.apk","lang":"en","code":3,"version":"1.6.3","nsfw":1}]""").toByteArray()
+                at.endsWith(".apk") -> "app".toByteArray()
+                at == "/find" -> { val q = java.net.URLDecoder.decode(x.requestURI.rawQuery.removePrefix("q="), "UTF-8"); if (q.startsWith("Lantern Street")) """<a class="series" href="/s/lantern-tales"><img src="/c.png">Lantern Street Tales</a><a class="series" href="/s/lantern"><img src="/c.png">Lantern Street</a>""".toByteArray() else "<p>None".toByteArray() }
+                at == "/s/lantern/chapters" -> (chapters downTo 1).joinToString(",", "[", "]") { """{"number":$it,"title":"Chapter $it: ${listOf("The first lamp", "Fog", "Somebody else", "Oil", "The keeper", "Home")[(it - 1) % 6]}","group":"Harbour Scans"}""" }.toByteArray()
+                Regex("/chapter/[\\d.]+").matches(at) -> "<script>2 * 2</script>".toByteArray()
+                at.startsWith("/chapter/") && at.endsWith(".png") -> if (ours) Told.page(at.substringAfterLast('/').removeSuffix(".png").toInt()) else ByteArray(0)
+                at.startsWith("/chapter/") -> "<img src='$at.png'>".toByteArray()
+                else -> ByteArray(0)
+            }
+            if (guarded && !at.endsWith("json") && !at.endsWith("apk")) x.responseHeaders.add("cf-mitigated", "challenge")
+            x.sendResponseHeaders(if (b.isEmpty()) 404 else if (guarded && !at.endsWith("json") && !at.endsWith("apk")) 403 else 200, if (b.isEmpty()) -1 else b.size.toLong()); x.responseBody.use { it.write(b) }
+        }; executor = java.util.concurrent.Executors.newCachedThreadPool(); start()
+    }
+    @org.junit.After fun stopSite() = site.stop(0)
+    private fun there(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+    private fun turn(x: Float) { compose.onAllNodes(isRoot()).onFirst().performTouchInput { click(Offset(width * x, height * 0.5f)) }; compose.mainClock.advanceTimeBy(500); settle(30) }
+
+    private fun closeSheet() { compose.runOnIdle { org.robolectric.shadows.ShadowDialog.getLatestDialog().onBackPressed() }; until("the sheet closes") { compose.onAllNodes(androidx.compose.ui.test.isDialog()).fetchSemanticsNodes().isEmpty() }; settle(10) }
+
+    @Test fun chaptersFromAnExtension() {
+        val home = "http://127.0.0.1:${site.address.port}"; app.getSharedPreferences("source_${Lighthouse().id}", 0).edit().putString("address", home).commit()
+        fill(); run { container.reads.add(container.works.front(Print.MANGA).first[0]) }; show(); tap("Manga and light novels"); until("mine") { there("Want to read") }; press("Lantern Street"); press("Chapters"); until("nobody") { there("No extensions yet") }; shot("chapters-none"); press("Add extensions")
+        compose.onNode(hasSetTextAction()).performTextInput("$home/index.min.json"); press("Add"); until("list") { there("Moonreader") }; assertFalse("Hidden at first", there("Late Night")); compose.onNodeWithText("Made for another version of Mihon").assertExists(); shot("extensions-list", true)
+        compose.onAllNodesWithText("Add")[1].performClick(); until("asks") { there("Do you trust Harbour extensions?") }; shot("extensions-trust", true); assertTrue(container.extensions.state.value!!.installed.isEmpty()); press("Trust and add"); until("added") { compose.onAllNodesWithContentDescription("Added").fetchSemanticsNodes().isNotEmpty() }
+        closeSheet(); shot("extensions"); tap("Settings of Lighthouse"); until("settings") { there("Smaller pictures") }; shot("extension-settings", true); press("Oldest"); assertEquals("old", app.getSharedPreferences("source_${Lighthouse().id}", 0).getString("order", null))
+        closeSheet(); guarded = true; tap("Back"); until("guard") { there("Open the site") }; shot("chapters-guarded"); guarded = false; press("Search by another name"); until("found") { there("Same name") }; shot("chapters-found", true)
+        press("Lantern Street Tales"); until("wrong one") { there("Can't get the chapters") }; press("0 chapters · Change"); until("again") { there("Same name") }; press("Same name"); until("chapters") { there("Read chapter 1") }; shot("chapters")
+        tap("More about Chapter 3: Somebody else"); shot("chapter-more", true); press("Mark all before it as read"); settle(30); press("Read chapter 3"); until("pages") { compose.onAllNodesWithContentDescription("Page 1").fetchSemanticsNodes().isNotEmpty() }; settle(40); shot("chapter-page")
+        repeat(3) { turn(0.1f) }; val f = { container.reads.kept.value!!.works.first().chapters!! }; assertEquals(setOf("1", "2", "3"), f().read)
+        turn(0.1f); until("end") { there("You finished chapter 3") }; shot("chapter-end", true); press("Read chapter 4"); until("next") { compose.onAllNodesWithContentDescription("Page 1").fetchSemanticsNodes().isNotEmpty() }; settle(30)
+        turn(0.1f); assertEquals("4" to 1, f().at to f().page)
+        turn(0.5f); compose.onNodeWithText("Page 2 of 4").assertExists(); shot("chapter-bar"); tap("Back"); until("where you are") { there("Page 2 · Sep 13, 2020 · Harbour Scans") }; chapters = 7; tap("More"); press("Look for new chapters"); until("new") { there("7 chapters · Change") }; shot("chapters-reading"); tap("Back"); until("front") { there("Chapter 4") }; shot("manga-chapters")
     }
 
     @Test fun progressOnAniList() {

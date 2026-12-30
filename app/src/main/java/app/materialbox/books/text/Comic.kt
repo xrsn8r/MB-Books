@@ -34,13 +34,7 @@ class Comic(private val file: File) : Closeable {
      */
     fun picture(i: Int, width: Int, height: Int): List<Bitmap> {
         val p = pages[i]; val most = zip.getEntry(p.name); if (most.size > MOST) throw BookException("This page is too large")
-        val bytes = zip.getInputStream(most).use { it.readBytes() }; var by = 1
-        val long = p.height > p.width * 3
-        while (p.width / (by * 2) >= width && (long || p.height / (by * 2) >= height) || p.width / by > TALL || !long && p.height / by > TALL) by *= 2
-        val o = BitmapFactory.Options().apply { inSampleSize = by }
-        if (p.height / by <= TALL) return listOf(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o) ?: throw BookException("This page can't be shown"))
-        @Suppress("DEPRECATION") val d = BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false) ?: throw BookException("This page can't be shown")
-        try { val step = PIECE * by; return (0 until p.height step step).map { y -> d.decodeRegion(Rect(0, y, p.width, minOf(y + step, p.height)), o) } } finally { d.recycle() }
+        return picture(zip.getInputStream(most).use { it.readBytes() }, p, width, height)
     }
 
     override fun close() = zip.close()
@@ -49,6 +43,17 @@ class Comic(private val file: File) : Closeable {
     data class About(val series: String?, val number: Double?, val author: String?)
 
     companion object {
+        /** See the other one: [bytes] are the picture of [p]. */
+        fun picture(bytes: ByteArray, p: Page, width: Int, height: Int): List<Bitmap> {
+            var by = 1
+            val long = p.height > p.width * 3
+            while (p.width / (by * 2) >= width && (long || p.height / (by * 2) >= height) || p.width / by > TALL || !long && p.height / by > TALL) by *= 2
+            val o = BitmapFactory.Options().apply { inSampleSize = by }
+            if (p.height / by <= TALL) return listOf(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o) ?: throw BookException("This page can't be shown"))
+            @Suppress("DEPRECATION") val d = BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false) ?: throw BookException("This page can't be shown")
+            try { val step = PIECE * by; return (0 until p.height step step).map { y -> d.decodeRegion(Rect(0, y, p.width, minOf(y + step, p.height)), o) } } finally { d.recycle() }
+        }
+
         private const val TALL = 4096; private const val PIECE = 2048; private const val MOST = 60_000_000L
         private val PICTURES = setOf("jpg", "jpeg", "png", "webp", "avif", "gif", "bmp", "heif", "heic")
 

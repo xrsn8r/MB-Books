@@ -30,7 +30,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
 
       - name: Build the minified app
-        run: ./gradlew :app:assembleRelease
+        run: ./gradlew :app:assembleRelease :testext:assembleDebug
 
       - name: Allow the emulator to use KVM
         run: |
@@ -45,7 +45,7 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 scripts/try-app.py app/build/outputs/apk/release/app-release.apk
+          script: python3 scripts/try-app.py app/build/outputs/apk/release/app-release.apk testext/build/outputs/apk/debug/testext-debug.apk
 
       - uses: actions/upload-artifact@v7
         if: always()

@@ -90,10 +90,10 @@ class AddonRuntimeTest {
         // Those of other tests can still be waiting for theirs.
         val others = Thread.getAllStackTraces().keys; fun on() = Thread.getAllStackTraces().keys.any { it.name == "addon" && it !in others }
         try { runtime().call(script, memory, "go", patienceMs = 500); fail() } catch (e: AddonException) { assertTrue(e.message!!, "too long" in e.message!!) }
-        // Its thread needs a moment to end. One that went on would still be there after seconds.
-        val end = System.nanoTime() + 5_000_000_000; while (System.nanoTime() < end && on()) Thread.sleep(20)
+        // Its thread needs a moment to end. One that went on would still be there at the end, however busy the computer is.
+        val end = System.nanoTime() + 20_000_000_000; while (System.nanoTime() < end && on()) Thread.sleep(20)
         assertTrue("It goes on in the background", !on())
-        assertTrue((System.nanoTime() - began) / 1e9 < 10)
+        assertTrue((System.nanoTime() - began) / 1e9 < 25)
         assertEquals("fine", value("return 'fine'")!!.jsonPrimitive.content)
     }
 

@@ -21,14 +21,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 /** Which way pages turn. */
 @Serializable
 enum class Way(val title: String) { RIGHT("Right to left"), LEFT("Left to right"), STRIP("One long strip") }
 
+/** The same series at a site that an extension knows, and how far you are with its chapters. */
+@Serializable
+data class Linked(val source: Long, val site: String, val url: String, val title: String, /** What the extension keeps for itself. */ val memo: JsonObject? = null, val read: Set<String> = emptySet(), /** The chapter you're in, and its page. */ val at: String? = null, val page: Int = 0, val opened: Long = 0) {
+    /** The highest number you've read. */
+    val top get() = read.mapNotNull { it.substringBefore('#').toDoubleOrNull() }.maxOrNull()
+}
+
 /** A manga or light novel you keep. Its volumes are books in the library. */
 @Serializable
-data class Followed(val work: Work, val shelf: ShelfKind = ShelfKind.WANT, val added: Long = 0, val opened: Long = 0, /** Null for what's usual where it's from. */ val way: Way? = null, /** The highest volume that was seen anywhere, for series nobody has counted. */ val most: Int = 0, /** When its details were looked up. */ val asked: Long = 0) {
+data class Followed(val work: Work, val shelf: ShelfKind = ShelfKind.WANT, val added: Long = 0, val opened: Long = 0, /** Null for what's usual where it's from. */ val way: Way? = null, /** The highest volume that was seen anywhere, for series nobody has counted. */ val most: Int = 0, /** When its details were looked up. */ val asked: Long = 0, val chapters: Linked? = null) {
     val turns get() = way ?: when (work.from) { "KR", "CN", "TW" -> Way.STRIP; else -> Way.RIGHT }
 }
 
@@ -54,6 +62,14 @@ class Reads(dir: File, private val works: Works, private val library: Library, p
     private suspend fun change(id: String, change: (Followed) -> Followed) { store.update { a -> All(a.works.map { if (it.work.id == id) change(it) else it }) } }
     suspend fun shelve(w: Work, shelf: ShelfKind) { val f = add(w, shelf); change(f.work.id) { it.copy(shelf = shelf) } }
     suspend fun way(id: String, way: Way) = change(id) { it.copy(way = way) }
+    suspend fun link(id: String, l: Linked?) = change(id) { it.copy(chapters = l) }
+    /** You're at [page] of a chapter. */
+    suspend fun chapter(id: String, key: String, page: Int) = change(id) { f -> val t = now(); f.copy(chapters = f.chapters?.copy(at = key, page = page, opened = t), opened = t, shelf = if (f.shelf == ShelfKind.FINISHED && f.chapters?.read?.contains(key) == true) f.shelf else ShelfKind.READING) }
+    /** Marks chapters as read or not. With the [last] one a series that has ended is finished. */
+    suspend fun chapters(id: String, keys: Collection<String>, read: Boolean, last: Boolean = false) = change(id) { f ->
+        val c = f.chapters ?: return@change f; val t = now()
+        f.copy(chapters = c.copy(read = if (read) c.read + keys else c.read - keys.toSet(), at = c.at.takeIf { !read || it !in keys }, page = if (read && c.at in keys) 0 else c.page, opened = t), opened = t, shelf = if (read && last && !f.work.running) ShelfKind.FINISHED else if (read || c.read.size > keys.size) ShelfKind.READING else f.shelf)
+    }
     suspend fun most(id: String, n: Int) = change(id) { if (n in it.most + 1..999) it.copy(most = n) else it }
     /** With all its volumes and their files. */
     suspend fun remove(id: String) { store.update { a -> All(a.works.filter { it.work.id != id }) }; library.merge { all -> all.filter { it.info.workId != id } } }
@@ -111,6 +127,9 @@ class Reads(dir: File, private val works: Works, private val library: Library, p
 
     companion object {
         private const val DAY = 86_400_000L; private const val MONTH = 30 * DAY
+
+        /** You read it by chapters rather than by volumes. */
+        fun byChapter(f: Followed?, mine: List<Book>): Boolean { val c = f?.chapters ?: return false; return c.opened >= (mine.maxOfOrNull { it.opened } ?: 0) && (c.opened > 0 || mine.none { it.here }) }
 
         /** How many volumes to show: all that are known, and one more of a series nobody has counted. */
         fun count(w: Work, f: Followed?, mine: List<Book>): Int { val have = maxOf(mine.maxOfOrNull { it.info.volume ?: 0.0 }?.toInt() ?: 0, f?.most ?: 0); return maxOf(w.known, if (w.known == 0 || w.running && have >= w.known) have + 1 else have) }

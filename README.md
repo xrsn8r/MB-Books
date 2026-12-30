@@ -8,7 +8,8 @@ A reader for books, manga and light novels, and an audiobook player, for Android
 - **Listen:** audiobooks with chapters, the speed you like for each book, and a sleep timer that can wait for the end of the chapter. It plays on with the screen off, and headphones start it again.
 - **Android Auto:** go on with a book where you stopped, choose another or jump to a chapter, also by voice. The skip buttons on the steering wheel move 30 seconds. It needs [one setting](#android-auto) first.
 - **Manga and light novels:** a page of their own, apart from your other books. Follow a series, see its volumes and go on with the next one. Manga opens from CBZ files: right to left, left to right or as one long strip, remembered for each series, with zoom, and two pages side by side when you turn the phone. Details come from [AniList](https://anilist.co) and [RanobeDB](https://ranobedb.org), whose data is under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/).
-- **AniList:** sign in under **Settings → AniList**, and the manga and light novels you read are marked there as being read or completed, with the volume you're at. It only goes that way: AniList changes nothing in the app, and volume counts there never go down. The sign-in is locked to your phone, and isn't in backups or the sync. Sign in on each device you read on.
+- **Manga by the chapter:** add a repository of [Mihon](https://mihon.app) extensions under **Settings → Addons → Manga extensions**, open a manga and choose **Chapters**. The app looks for it on the sites your extensions know, you pick one once, and from then on its chapters open in the same reader, one after the other. The app comes with no extensions and no repositories. See [Extensions](#extensions).
+- **AniList:** sign in under **Settings → AniList**, and the manga and light novels you read are marked there as being read or completed, with the volume or chapter you're at. It only goes that way: AniList changes nothing in the app, and counts there never go down. The sign-in is locked to your phone, and isn't in backups or the sync. Sign in on each device you read on.
 - **Both together:** with the text and the audiobook of the same book, **Listen from here** and **Read here** take you to the same chapter, at roughly the same spot.
 - **Your own files:** add EPUB and CBZ files and audiobooks (M4B, MP3 and others, also in a ZIP) from your phone, or open an EPUB from another app.
 - **Addons:** paste a repository link under **Settings → Addons**. Addons in the [Cinder format](https://github.com/TrexxyMon/Cinder-Extensions) can look for copies of a book. The app comes with none. One that works with OPDS connects it to your own book server. They run closed off from your phone, your files and the other addons, so a few that need Cinder's own browser don't work. Addons are made by others, and what they find is up to them: only get books you have the right to.
@@ -22,7 +23,7 @@ A reader for books, manga and light novels, and an audiobook player, for Android
 - **Book details** come from Google Books (with your own free API key), Apple's audiobooks and [Open Library](https://openlibrary.org). Drag them into the order you trust. They, and Wikidata for series, AniList and RanobeDB for manga and light novels, get the titles and authors you search for and the ones in your library, nothing else.
 - **Living cover:** every page takes its light from the cover of the book you're in.
 
-What it can't do yet: open PDF, Kindle or CBR files, read manga chapter by chapter from addons made only for manga, or play an audiobook before it's downloaded.
+What it can't do yet: open PDF, Kindle or CBR files, keep chapters for reading offline, or play an audiobook before it's downloaded.
 
 ## Install
 
@@ -38,6 +39,16 @@ Download the APK from [Releases](https://github.com/xrsn8r/MB-Books/releases/lat
 Everything is encrypted on your phone first, so the server can't read it. Keep the **sync key** somewhere safe; without it or another signed-in device, nobody can open what was synced. The files of books aren't sent: on another device a book shows how far you are, and you download a copy there. Places are fitted to that copy when it's another edition or recording. Removing a book removes it on every device, with its files.
 
 Your OpenRouter key is shared with MaterialBox, and that one the server can read. You can turn it off in the same place. Your TorBox sign-in stays on each device.
+
+## Extensions
+
+Mihon extensions are small Android apps made by others. Unlike addons, they can't be closed off: they run as a part of MB Books and can do what it can, so only add ones from people you trust. The app asks you before the first one from each repository. After that it checks that every extension and every update is signed by the same people, and never puts an older version over a newer one.
+
+- Extensions have to be made for version 1.6 of Mihon's extension library, the one Mihon itself uses now. Others are listed, but can't be added.
+- When a site wants to check that you're human, **Open the site** shows it inside the app. Do the check there and go back.
+- Extensions, their repositories and their settings stay on each device. Which site you read a manga on, and which chapters you've read, are synced and backed up.
+
+The interface that extensions expect comes from Mihon, under the Apache License 2.0; see [mihon/README.md](mihon/README.md).
 
 ## Android Auto
 
