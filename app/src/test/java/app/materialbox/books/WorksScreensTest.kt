@@ -126,6 +126,7 @@ class WorksScreensTest : Pages() {
         turn(0.1f); until("end") { there("You finished chapter 3") }; shot("chapter-end", true); press("Read chapter 4"); until("next") { compose.onAllNodesWithContentDescription("Page 1").fetchSemanticsNodes().isNotEmpty() }; settle(30)
         turn(0.1f); assertEquals("4" to 1, f().at to f().page)
         turn(0.5f); compose.onNodeWithText("Page 2 of 4").assertExists(); shot("chapter-bar"); tap("Back"); until("where you are") { there("Page 2 · Sep 13, 2020 · Harbour Scans") }; chapters = 7; tap("More"); press("Look for new chapters"); until("new") { there("7 chapters · Change") }; shot("chapters-reading"); tap("Back"); until("front") { there("Chapter 4") }; shot("manga-chapters")
+        var other = ""; run { other = container.works.front(Print.MANGA).first[1].title }; press(other); until("its chapters first, now that there are extensions") { there("Search by another name") }; shot("chapters-first")
     }
 
     @Test fun progressOnAniList() {

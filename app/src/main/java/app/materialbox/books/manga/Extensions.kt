@@ -1,5 +1,6 @@
 package app.materialbox.books.manga
 
+import kotlinx.coroutines.delay
 import android.app.Application
 import android.content.Context
 import android.content.pm.PackageInfo
@@ -108,8 +109,10 @@ class Extensions(private val app: Context, dir: File, private val http: OkHttpCl
 
     /** What an extension can read. */
     suspend fun sources(e: Extension): Result<List<Source>> = turn.withLock { run(e) }
+    /** Each that's on, best first, with what it can read or why it can't. */
+    suspend fun each(): List<Pair<Extension, Result<List<Source>>>> { val k = store.get(); return k.installed.filter(k::on).map { e -> e to sources(e).map { all -> all.filter { it.id !in k.hidden } } } }
     /** All that are on, best first. Those that don't run are left out. */
-    suspend fun sources(): List<Source> { val k = store.get(); return k.installed.filter(k::on).flatMap { sources(it).getOrDefault(emptyList()) }.filter { it.id !in k.hidden } }
+    suspend fun sources(): List<Source> = each().flatMap { it.second.getOrDefault(emptyList()) }
     suspend fun source(id: Long): Source? { val k = store.get(); return k.installed.filter(k::on).firstNotNullOfOrNull { e -> sources(e).getOrNull()?.firstOrNull { it.id == id } } }
 
     private suspend fun run(e: Extension): Result<List<Source>> {
@@ -130,14 +133,20 @@ class Extensions(private val app: Context, dir: File, private val http: OkHttpCl
 
     private fun file(e: Extension) = File(home, "${e.pkg}.apk")
     private suspend fun bytes(url: HttpUrl): ByteArray = withContext(Dispatchers.IO) {
-        http.newCall(Request.Builder().url(url).build()).execute().use { r ->
-            if (!r.isSuccessful) throw IOException(if (r.code == 404) "There's nothing at that link" else "That link doesn't work right now (${r.code})")
-            if (r.body.contentLength() > MOST) throw IOException("That's too large for an extension"); r.body.bytes()
+        for (wait in WAITS) {
+            http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+                if (r.isSuccessful) { if (r.body.contentLength() > MOST) throw IOException("That's too large for an extension"); return@withContext r.body.bytes() }
+                if (r.code == 404) throw IOException("There's nothing at that link")
+                // Their side is often back a moment later.
+                if (r.code < 500 && r.code != 429 || wait == null) throw IOException("${url.host} has a problem right now (${r.code}). Try again later.")
+            }
+            delay(wait ?: 0)
         }
+        error("The last one always ends it")
     }
 
     companion object {
-        private const val MOST = 60_000_000L
+        private const val MOST = 60_000_000L; private val WAITS = listOf(700L, 2_000L, 4_000L, null)
         /** What extensions ask Mihon for. */
         fun prepare(app: Application, network: NetworkHelper) {
             AppInfo.version = BuildConfig.VERSION_CODE to BuildConfig.VERSION_NAME

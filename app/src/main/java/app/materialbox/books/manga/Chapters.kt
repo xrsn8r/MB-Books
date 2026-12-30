@@ -55,7 +55,8 @@ class Chapters(dir: File, private val cache: File, private val extensions: Exten
     /** Asks every site at once. Those with just this name come first, then in the order of your extensions. */
     suspend fun search(w: Work, query: String? = null): Search = coroutineScope {
         val names = listOfNotNull(w.title, w.other).map(::plain).filter { it.isNotEmpty() }.toSet(); val wrong = LinkedHashMap<String, Throwable>()
-        val all = extensions.sources().map { s ->
+        val each = extensions.each(); each.forEach { (e, r) -> r.exceptionOrNull()?.let { wrong[e.name] = it.told() } }
+        val all = each.flatMap { it.second.getOrDefault(emptyList()) }.map { s ->
             async(Dispatchers.IO) {
                 s to attempt {
                     withTimeoutOrNull(60.seconds) {

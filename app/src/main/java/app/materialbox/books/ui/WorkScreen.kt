@@ -73,7 +73,9 @@ fun WorkScreen(given: Work, onBack: () -> Unit) {
     var part by rememberSaveable { mutableStateOf<String?>(null) }; var more by remember { mutableStateOf(false) }; var naming by remember { mutableStateOf(false) }; var linking by remember { mutableStateOf(false) }; val aniList by app.aniList.state.collectAsLive(); val link = aniList?.links?.get(w.id); var chosen by remember { mutableStateOf<Double?>(null) }
     val numbers = remember(w, f, mine) { val named = w.tomes.map { it.number }; (named + (1..Reads.count(w, f, mine)).map { it.toDouble() }.filter { named.isEmpty() || it > named.last() } + mine.mapNotNull { it.info.volume }).distinct().sorted() }
     val accent = rememberLook(w.cover)?.accent(dark) ?: MaterialTheme.colorScheme.primary; val list = rememberLazyListState()
-    val byChapter = Reads.byChapter(f, mine); val shows = part ?: if (byChapter) "chapters" else "volumes"
+    val byChapter = Reads.byChapter(f, mine); val extensions by app.extensions.state.collectAsLive()
+    // With extensions, chapters are what you came for, unless you have volumes of it.
+    val shows = part ?: if (byChapter || w.print == Print.MANGA && mine.isEmpty() && extensions?.let { k -> k.installed.any(k::on) } == true) "chapters" else "volumes"
     val there = if (w.print == Print.MANGA) rememberChapters(w, f, shows == "chapters") else null; val nextUp = f?.chapters?.let { Chapters.current(it, there?.all.orEmpty()) }
     Backdrop(w.cover)
     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 66.dp, bottom = dockRoom())) {

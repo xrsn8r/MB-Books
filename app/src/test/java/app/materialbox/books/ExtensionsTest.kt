@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class ExtensionsTest {
-    private val key = "ab".repeat(32); private var code = 3; private var signed = key; private var pkg = "x.light"; private var lib = 1.6; private var opened = 0; private var broken: Throwable? = null
+    private val key = "ab".repeat(32); private var code = 3; private var signed = key; private var pkg = "x.light"; private var lib = 1.6; private var opened = 0; private var down = 0; private var broken: Throwable? = null
     private fun item(p: String, name: String, version: String = "1.6.$code", nsfw: Int = 0) = """{"name":"Tachiyomi: $name","pkg":"$p","apk":"$p.apk","lang":"en","code":$code,"version":"$version","nsfw":$nsfw,"sources":[{"id":"1","lang":"en","name":"$name","baseUrl":"https://a.example"}]}"""
     private fun packed(): ByteArray {
         fun part(n: Int, b: ByteArray): ByteArray { val o = ByteArrayOutputStream(); fun v(x: Int) { var i = x; while (i > 127) { o.write((i and 127) or 128); i = i shr 7 }; o.write(i) }; v((n shl 3) or 2); v(b.size); o.write(b); return o.toByteArray() }
@@ -43,6 +43,7 @@ class ExtensionsTest {
     }
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { x ->
+            if (down > 0 && x.requestURI.path.endsWith(".apk")) { down--; x.sendResponseHeaders(500, -1); x.close(); return@createContext }
             val b: ByteArray? = when (x.requestURI.path) {
                 "/old/repo.json" -> """{"meta":{"name":"Old shelf","shortName":"O","website":"https://a.example","signingKeyFingerprint":"$key"}}""".toByteArray()
                 "/old/index.min.json" -> "[${item("x.light", "Lighthouse")},${item("x.dark", "Dark", "1.4.9", 1)}]".toByteArray()
@@ -81,8 +82,8 @@ class ExtensionsTest {
     }
 
     @Test fun oneThatCannotStartSaysWhy() = runBlocking {
-        val e = all.browse("$home/old/index.min.json").second.last(); all.trust(e.key); all.install(e)
-        broken = ExceptionInInitializerError(NoClassDefFoundError("Lx/y/Missing;")); val again = fresh(); assertTrue("The others go on", again.sources().isEmpty()); assertTrue("can't start" in again.problems.value["x.light"]!!)
+        val e = all.browse("$home/old/index.min.json").second.last(); all.trust(e.key); down = 2; all.install(e); assertEquals("It tried again by itself", 0, down); down = 9; assertTrue("127.0.0.1 has a problem right now (500)" in wrong { all.install(e) }); down = 0
+        broken = ExceptionInInitializerError(NoClassDefFoundError("Lx/y/Missing;")); val again = fresh(); assertTrue("The others go on", again.sources().isEmpty()); assertTrue("can't start" in again.problems.value["x.light"]!!); again.each().single().let { (x, r) -> assertEquals("Lighthouse", x.name); assertTrue("can't start" in r.exceptionOrNull()!!.message!!) }
         val x = again.sources(e).exceptionOrNull() as app.materialbox.books.manga.NotWorking
         assertEquals("NoClassDefFoundError: Lx/y/Missing;", x.reason); assertTrue("Lighthouse 1.6.3 (x.light)" in x.report); assertFalse("Your repositories stay out of it", home in x.report)
     }
