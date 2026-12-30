@@ -1,5 +1,6 @@
 package app.materialbox.books
 
+import app.materialbox.books.data.AniList
 import android.content.Intent
 import app.materialbox.common.askedByVoice
 import app.materialbox.books.player.ListeningService
@@ -39,12 +40,14 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); open(intent) }
-    override fun onResume() { super.onResume(); if (!isFinishing) { app.updates.appOpened(); app.keySync.appOpened(); app.sync.request(500) } }
+    override fun onResume() { super.onResume(); if (!isFinishing) { app.updates.appOpened(); app.keySync.appOpened(); app.aniList.request(); app.sync.request(500) } }
     override fun onStop() { super.onStop(); if (Crash.pending(this) == null) app.sync.flush() }
 
     private fun open(intent: Intent) {
         if (askedByVoice(this, intent, ListeningService::class.java)) return
         val uri = intent.data?.takeIf { intent.action == Intent.ACTION_VIEW } ?: return
+        // Back from AniList. The address holds the sign-in, so it doesn't stay with the page.
+        if (uri.scheme == AniList.BACK) { val said = uri.toString(); intent.data = null; app.signedIn(said); return }
         // The pages have to be there to hear about it.
         lifecycleScope.launch { app.opened.subscriptionCount.first { it > 0 }; app.opened.emit(uri) }
     }

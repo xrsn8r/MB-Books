@@ -13,6 +13,8 @@ object Told {
     private val novels = listOf("The Tide Mage", "A Clerk in Another World", "Winter Academy")
     private fun media(id: Int, t: String, home: String, extra: String) = """{"id":$id,"title":{"english":"$t","romaji":"$t no Uta"},"averageScore":${88 - id % 10},"countryOfOrigin":"JP","description":"A boy lights the lamps of a town that sleeps through the day.<br><br>One night, somebody has lit them already.","startDate":{"year":2016},"coverImage":{"extraLarge":"$home/b/id/${id % 100}-L.jpg"},"genres":["Fantasy","Mystery"],"staff":{"edges":[{"role":"Translator (English)","node":{"name":{"full":"Somebody"}}},{"role":"Story & Art","node":{"name":{"full":"Ren Hoshino"}}}]},$extra}"""
     fun anilist(sent: String, home: String): String {
+        if ("Viewer" in sent) return """{"data":{"Viewer":{"name":"Alex"}}}"""
+        if ("SaveMediaListEntry" in sent) return """{"data":{"SaveMediaListEntry":{"id":1}}}"""
         val novel = "format:NOVEL" in sent; val all = (if (novel) novels else manga).mapIndexed { i, t -> media((if (novel) 200 else 100) + i, t, home, if (i == 0) """"volumes":4,"status":"FINISHED"""" else """"volumes":null,"status":"RELEASING"""") }
         fun page(l: List<String>) = l.joinToString(",", """{"media":[""", "]}")
         return """{"data":""" + (if ("TRENDING" in sent) """{"now":${page(all)},"all":${page(all.reversed())}}""" else { val id = Regex(""""id":(\d+)""").find(sent)?.groupValues?.get(1)?.toInt(); """{"Page":${page(if (id != null) listOf(all[id % 100]) else all.filter { a -> Regex(""""q":"([^"]+)""").find(sent)!!.groupValues[1].let { a.contains(it, true) } })}}""" }) + "}"

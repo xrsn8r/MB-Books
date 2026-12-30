@@ -1,5 +1,9 @@
 package app.materialbox.books
 
+import kotlinx.coroutines.flow.first
+import app.materialbox.common.attempt
+import app.materialbox.books.data.PhoneLocker
+import app.materialbox.books.data.AniList
 import app.materialbox.books.sync.SyncedReads
 import app.materialbox.books.data.Reads
 import app.materialbox.books.details.Print
@@ -70,7 +74,7 @@ open class BooksApp : Application(), SingletonImageLoader.Factory {
 }
 
 /** Everything that lives as long as the app does. */
-class AppContainer(app: Application, val details: Details? = null, torBoxBase: String = "https://api.torbox.app/v1/api", aiBase: String = "https://openrouter.ai/api/v1", wikidata: String = "https://query.wikidata.org", works: Works? = null) {
+class AppContainer(app: Application, val details: Details? = null, torBoxBase: String = "https://api.torbox.app/v1/api", aiBase: String = "https://openrouter.ai/api/v1", wikidata: String = "https://query.wikidata.org", works: Works? = null, aniList: (AppContainer.() -> AniList)? = null) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).build()
     val coverHttp by lazy { http.newBuilder().addInterceptor(Covers()).build() }
@@ -84,6 +88,7 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     val series = SeriesShelf(dir, SeriesFinder(http, find, wikidata), library, scope)
     val works = works ?: Works(http)
     val reads = Reads(dir, this.works, library, scope)
+    val aniList = aniList?.invoke(this) ?: AniList(dir, this.works, reads, library, scope, PhoneLocker("anilist"))
     private val router = OpenRouter(http, aiBase)
     val picks = Picks(dir, router, find, library, prefs, scope)
     val torBox = TorBox(http, torBoxBase) { prefs.value.value?.torBox }
@@ -106,12 +111,16 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
             sync.start(merge(library.books, reads.kept, addons.state, addons.changes, picks.kept.map { it?.declined }, prefs.value), prefs.damaged || library.damaged || addons.damaged || picks.damaged || reads.damaged)
             keySync.start(sync.state.map { it.signedIn }); sync.request()
             library.tidy()
-            series.start(); reads.start()
+            series.start(); reads.start(); this@AppContainer.aniList.start()
         }
     }
 
     /** Books opened from another app. */
     val opened = MutableSharedFlow<Uri>(extraBufferCapacity = 4, replay = 0)
+
+    /** Said at the bottom of the page. */
+    val news = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    fun signedIn(address: String) { scope.launch { val said = attempt { aniList.finish(address) }.fold({ "Signed in to AniList as $it" }, { it.message ?: "AniList didn't sign you in" }); news.subscriptionCount.first { it > 0 }; news.emit(said) } }
 
     fun change(change: (Prefs) -> Prefs) { scope.launch { prefs.update(change) } }
 

@@ -69,7 +69,7 @@ fun WorkScreen(given: Work, onBack: () -> Unit) {
     val whole by produceState<Work?>(null, given.id, f != null) { value = attempt { app.reads.whole(given) }.getOrNull() ?: value }
     val w = f?.work ?: whole ?: given; val books by app.library.books.collectAsLive(); val mine = remember(books, w.id) { books.orEmpty().filter { it.info.workId == w.id } }
     val at = Reads.current(w, f, mine); val now = mine.firstOrNull { it.info.volume == at }
-    var about by rememberSaveable { mutableStateOf(false) }; var more by remember { mutableStateOf(false) }; var naming by remember { mutableStateOf(false) }; var chosen by remember { mutableStateOf<Double?>(null) }
+    var about by rememberSaveable { mutableStateOf(false) }; var more by remember { mutableStateOf(false) }; var naming by remember { mutableStateOf(false) }; var linking by remember { mutableStateOf(false) }; val aniList by app.aniList.state.collectAsLive(); val link = aniList?.links?.get(w.id); var chosen by remember { mutableStateOf<Double?>(null) }
     val numbers = remember(w, f, mine) { val named = w.tomes.map { it.number }; (named + (1..Reads.count(w, f, mine)).map { it.toDouble() }.filter { named.isEmpty() || it > named.last() } + mine.mapNotNull { it.info.volume }).distinct().sorted() }
     val accent = rememberLook(w.cover)?.accent(dark) ?: MaterialTheme.colorScheme.primary; val list = rememberLazyListState()
     Backdrop(w.cover)
@@ -89,6 +89,7 @@ fun WorkScreen(given: Work, onBack: () -> Unit) {
                 if (at != null) VolumeButton(w, at, now, named = true)
                 if (f == null) PillButton("Keep", Plus) { app.scope.launch { app.reads.add(w) } }
             }
+            if (f != null && aniList?.name != null && link?.asks == true) Line("Which one is it on AniList?", "Its name there is different", Modifier.padding(start = 6.dp, end = 6.dp, top = 12.dp), { linking = true })
             Pills(listOf(false to "Volumes", true to "About"), about, Modifier.padding(top = 22.dp, bottom = 8.dp)) { about = it }
         }
         if (about) item(key = "about") {
@@ -103,6 +104,7 @@ fun WorkScreen(given: Work, onBack: () -> Unit) {
     }
     TopVeil(list.canScrollBackward)
     Row(Modifier.statusBarsPadding().padding(18.dp, 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { val fill = Color.Black.copy(alpha = if (dark) 0.35f else 0.12f); RoundButton(BackIcon, "Back", fill = fill, onClick = onBack); RoundButton(Icons.Rounded.MoreHoriz, "More", fill = fill) { more = true } }
+    if (linking) AniListChoice(w, link) { linking = false }
     chosen?.let { n -> VolumeSheet(w, n, mine.firstOrNull { it.info.volume == n }) { chosen = null } }
     if (naming) GlassSheet({ naming = false }) { close ->
         var n by remember { mutableStateOf("") }; val number = n.toIntOrNull()?.takeIf { it in 1..999 }
@@ -113,6 +115,7 @@ fun WorkScreen(given: Work, onBack: () -> Unit) {
     if (more) GlassSheet({ more = false }) { close ->
         SheetTitle(w.title)
         ShelfKind.entries.forEach { k -> Choice(when (k) { ShelfKind.READING -> "Reading"; ShelfKind.WANT -> "Want to read"; ShelfKind.FINISHED -> "Finished" }, null, f?.shelf == k) { app.scope.launch { app.reads.shelve(w, k) }; close() } }
+        if (f != null && aniList?.name != null) Line("On AniList", when { link == null -> "Looked up once you've started"; link.asks -> "Which one is it?"; link.entries.isEmpty() -> "Left off"; else -> link.entries.first().title + if (link.entries.size > 1) " and ${link.entries.size - 1} more" else "" }, Modifier.padding(horizontal = 6.dp), { close(); linking = true })
         if (f != null) Line("Remove from collection", if (mine.any { it.here }) "Also deletes its files from this phone" else null, Modifier.padding(horizontal = 6.dp), { app.scope.launch { mine.forEach { b -> app.forget(b) }; app.reads.remove(w.id) }; close() }) { Icon(Icons.Rounded.Delete, null, tint = quiet) }
         Spacer(Modifier.height(16.dp))
     }

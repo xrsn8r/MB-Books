@@ -138,6 +138,7 @@ fun AppRoot() {
         Go({ b -> if (b.code != null) app.reads.kept.value?.works?.firstOrNull { it.work.id == b.workId }?.let { work(it.work) } ?: Unit else nav.navigate(BookRoute(AppJson.encodeToString(b))) { launchSingleTop = true } }, { id, at -> nav.navigate(ReadRoute(id, at ?: -1)) { launchSingleTop = true } }, { ask(); sheet.open() }, { tab(1) }, { nav.navigate(AddonsRoute) { launchSingleTop = true } }, { nav.navigate(GenreRoute(it.name)) }, { nav.navigate(ListRoute(it.addon.id, it.id, it.title)) },
             { first, work -> scope.launch { said = first; said = attempt { work() }.getOrElse { it.message ?: "That didn't work" }; delay(3500); said = null } }, work)
     }
+    LaunchedEffect(Unit) { app.news.collect { said = it; delay(3500); if (said == it) said = null } }
     LaunchedEffect(Unit) { app.listening.connect(); app.opened.collect { uri -> go.say("Adding…") { val b = app.scope.async { app.import(listOf(uri)) }.await(); go.book(b.info); "Added ${b.info.title}" } } }
     val fetching by app.fetching.state.collectAsLive(); LaunchedEffect(fetching.isNotEmpty()) { if (fetching.isNotEmpty()) ask() }
     val at = tabOf(entry); val seeks = at == 1 || at == 3; val top = heard != null || seeks; val typing = seeks && WindowInsets.isImeVisible

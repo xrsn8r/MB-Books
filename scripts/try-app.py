@@ -71,8 +71,17 @@ for name, inside in (("Languages", "Only these, for audiobooks"), ("Speed for ne
     if not any("Library" in (n.get("text"), n.get("content-desc")) for n in nodes()): back()
     find("Library")
 row("Addons"); tap("Addons"); back()
-tap("Library"); tap("Search")
+tap("Library"); tap("Search"); tap("Manga and light novels", "Light novels"); tap("Light novels")
 print("Every page opened")
+
+# Signing in to AniList opens the browser, once the phone's key store has shown that it works. What comes back is made up, so AniList says no.
+def front(): return adb("shell", "dumpsys", "activity", "activities").decode(errors="replace").split("topResumedActivity=", 1)[-1].split("\n", 1)[0]
+tap("Settings"); row("AniList"); tap("AniList", "Sign in"); tap("Sign in"); time.sleep(4); shot("anilist-browser")
+if APP in front(): sys.exit(f"::error::Signing in to AniList opens nothing: {front()}")
+adb("shell", "am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d 'mbbooks://anilist#access_token=" + "made.up-" * 5 + "&expires_in=100'"); time.sleep(3); shot("anilist-back")
+if APP not in front(): sys.exit(f"::error::The way back from AniList doesn't lead to the app: {front()}")
+if pid() != start: died("back from AniList")
+print("AniList opens and comes back")
 
 # A book of its own, with a chapter in one enormous paragraph, so there's something to read.
 def book(path):
@@ -99,6 +108,20 @@ w, h = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size").decode())[
 for i in range(25): adb("shell", "input", "tap", str(w - 40), str(h // 2)); time.sleep(0.3)
 if pid() != start: died("turning pages")
 shot("reading"); print("Read a book")
+
+# A manga of twelve plain pages.
+import struct, zlib
+def png(w, h, c):
+    part = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress((b"\0" + bytes(c) * w) * h)) + part(b"IEND", b"")
+with zipfile.ZipFile("testcomic.cbz", "w") as z:
+    for i in range(12): z.writestr(f"{i + 1}.png", png(1400, 2000, (40 + i * 15, 90, 200 - i * 12)))
+back(); back(); give("testcomic.cbz", "application/vnd.comicbook+zip"); find("Read volume 1", 25); shot("manga"); tap("Read volume 1"); time.sleep(2)
+for i in range(6): adb("shell", "input", "tap", "40", str(h // 2)); time.sleep(0.5)
+adb("shell", "input", "tap", str(w // 2), str(h // 2)); time.sleep(2); find("Page 7 of 12"); shot("manga-reading"); tap("How pages turn", "One long strip"); tap("One long strip"); time.sleep(2)
+adb("shell", "input", "swipe", str(w // 2), str(h * 3 // 4), str(w // 2), str(h // 4), "300"); time.sleep(1); shot("manga-strip")
+if pid() != start: died("reading manga")
+print("Read a manga")
 
 # Ten quiet minutes to listen to, then every button of the player: first while it's loaded, then after starting the app again.
 with wave.open("dune.wav", "wb") as f: f.setnchannels(1); f.setsampwidth(2); f.setframerate(8000); f.writeframes(bytes(8000 * 2 * 600))

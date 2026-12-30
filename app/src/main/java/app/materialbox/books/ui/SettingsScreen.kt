@@ -67,7 +67,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(room: Dp) {
     val app = LocalAppContainer.current; val go = LocalGo.current; val saved by app.prefs.value.collectAsLive(); val p = saved ?: return
-    val shelf by app.addons.state.collectAsLive(); val books by app.library.books.collectAsLive(); val update by app.updates.state.collectAsLive(); val synced by app.sync.state.collectAsLive()
+    val shelf by app.addons.state.collectAsLive(); val books by app.library.books.collectAsLive(); val update by app.updates.state.collectAsLive(); val synced by app.sync.state.collectAsLive(); val aniList by app.aniList.state.collectAsLive()
     var asked by rememberSaveable { mutableStateOf<String?>(null) }
     val more: @Composable RowScope.() -> Unit = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = quiet) }
     Backdrop(books?.maxByOrNull { it.opened }?.cover, strength = 0.55f, until = 0.36f)
@@ -78,6 +78,7 @@ fun SettingsScreen(room: Dp) {
             Line("Addons", if (on == 0) "Where copies of books come from" else "$on on", onClick = go.addons, end = more); CardLine()
             Line("Google Books key", if (p.googleKey != null) "Saved on this phone" else "For better covers, descriptions and ratings", onClick = { asked = "google" }, end = more); CardLine()
             Line("TorBox", if (p.torBox != null) "Signed in" else "Fetches what some addons find", onClick = { asked = "torbox" }, end = more); CardLine()
+            Line("AniList", aniList.line(), onClick = { asked = "anilist" }, end = more); CardLine()
             Line("Languages", p.languages.summary(), onClick = { asked = "languages" }, end = more); CardLine()
             Line("Only download on Wi-Fi", null) { Toggle(p.wifiOnly, "Only download on Wi-Fi") { on -> app.change { it.copy(wifiOnly = on) } } }
         }
@@ -108,6 +109,7 @@ fun SettingsScreen(room: Dp) {
     }
     when (asked) {
         "google" -> GoogleSheet(p.googleKey) { asked = null }
+        "anilist" -> AniListSheet { asked = null }
         "torbox" -> TorBoxSheet(p.torBox != null) { asked = null }
         "languages" -> LanguagesSheet(p.languages, { asked = null }) { change -> app.change { it.copy(languages = change(it.languages)) } }
         "ai" -> OpenRouterSheet(p) { asked = null }

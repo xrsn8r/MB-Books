@@ -21,6 +21,7 @@ import app.materialbox.books.data.ShelfKind
 import app.materialbox.books.data.ThemeMode
 import app.materialbox.books.data.Way
 import app.materialbox.books.details.Print
+import app.materialbox.books.details.Work
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -76,5 +77,16 @@ class WorksScreensTest : Pages() {
     @Test fun oneLongStrip() {
         fill(); keep(); run { container.reads.way("manga|al:100", Way.STRIP) }; show(); open(); compose.onNodeWithContentDescription("Page 5").assertExists(); shot("manga-strip")
         compose.onAllNodes(isRoot()).onFirst().performTouchInput { swipeUp(height * 0.8f, height * 0.2f) }; settle(40); assert(volume().readTo > 3) { "It keeps where you are: ${volume().readTo}" }
+    }
+
+    @Test fun progressOnAniList() {
+        fill(); keep(); val own = Work.mine(Print.MANGA, "Lamp Road", null); run { container.reads.add(own); container.reads.seen(own, 1.0, true) }
+        show(); tap("Settings"); press("AniList"); compose.onNodeWithText("nearly your whole account", substring = true).assertExists(); shot("anilist-out", true)
+        // The browser comes back with this.
+        run { val page = container.aniList.begin(); container.signedIn("mbbooks://anilist#access_token=${"t".repeat(40)}&expires_in=31536000&state=" + page.substringAfter("state=")) }
+        until("signed in") { compose.onAllNodesWithText("Signed in as Alex. The volumes you finish show up there by themselves.").fetchSemanticsNodes().isNotEmpty() }
+        until("asks") { compose.onAllNodesWithText("Lamp Road").fetchSemanticsNodes().isNotEmpty() }; settle(20); shot("anilist-in", true); press("Lamp Road"); settle(30)
+        shot("anilist-work"); press("Which one is it on AniList?"); settle(30); compose.onNodeWithText("Nothing by that name").assertExists(); shot("anilist-choice", true); press("Leave it off AniList"); settle(30)
+        compose.onNodeWithText("Its name there is different").assertDoesNotExist(); assertEquals(false, container.aniList.state.value!!.links[own.id]!!.asks)
     }
 }

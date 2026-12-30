@@ -88,6 +88,9 @@ fun Work.numberOf(n: Named): Double? {
     return tomes.filter { t -> t.title?.let(Named::of)?.let { it.part == n.part && it.number == number } == true }.singleOrNull()?.number ?: number.takeIf { _ -> tomes.none { it.title?.let(Named::of)?.part != null } }
 }
 
+/** AniList doesn't take the sign-in (any more). */
+class AniListSignedOut : IOException("AniList signed you out. Sign in again.")
+
 /** Looks up manga at AniList, and light novels at RanobeDB. Neither needs an account. */
 class Works(http: OkHttpClient, private val anilist: String = "https://graphql.anilist.co", private val ranobe: String = "https://ranobedb.org/api/v0", private val pictures: String = "https://images.ranobedb.org", private val now: () -> Long = System::currentTimeMillis) {
     private val http = http.newBuilder().callTimeout(20, TimeUnit.SECONDS).build()
@@ -153,11 +156,11 @@ class Works(http: OkHttpClient, private val anilist: String = "https://graphql.a
     private fun date(n: Long?) = n?.toString()?.takeIf { it.length == 8 && !it.startsWith("9999") }?.let { "${it.take(4)}-${it.substring(4, 6).let { m -> if (m == "99") "12" else m }}-${it.takeLast(2).let { d -> if (d == "99") "28" else d }}" }
 
     /** One question at a time, and none for as long as AniList asks for a break. */
-    private suspend fun ask(query: String, variables: JsonObject?): JsonObject = turn.withLock {
+    internal suspend fun ask(query: String, variables: JsonObject?, /** Whose account it's about. */ token: String? = null): JsonObject = turn.withLock {
         if (now() < back) throw IOException("AniList wants a short break. Try again in a minute.")
         delay((last + PAUSE_MS - now()).coerceIn(0, PAUSE_MS)); last = now()
         val body = buildJsonObject { put("query", query); if (variables != null) put("variables", variables) }.toString().toRequestBody("application/json".toMediaType())
-        val answer = send(Request.Builder().url(anilist).post(body).build(), "AniList") { back = now() + (it ?: 60).coerceIn(1, 300) * 1000 }
+        val answer = send(Request.Builder().url(anilist).post(body).apply { if (token != null) header("Authorization", "Bearer $token") }.build(), "AniList") { back = now() + (it ?: 60).coerceIn(1, 300) * 1000 }
         answer["data"] as? JsonObject ?: throw IOException("AniList's answer makes no sense")
     }
     private suspend fun get(url: String) = send(Request.Builder().url(url).build(), "RanobeDB") {}
@@ -165,6 +168,7 @@ class Works(http: OkHttpClient, private val anilist: String = "https://graphql.a
     private suspend fun send(request: Request, who: String, onBreak: (Long?) -> Unit): JsonObject = runInterruptible(Dispatchers.IO) {
         http.newCall(request.newBuilder().header("User-Agent", "MB-Books").header("Accept", "application/json").build()).execute().use { r ->
             if (r.code == 429) { onBreak(r.header("Retry-After")?.toLongOrNull()); throw IOException("$who wants a short break. Try again in a minute.") }
+            if (request.header("Authorization") != null && (r.code == 401 || r.code == 400 && "Invalid token" in r.peekBody(4_000).string())) throw AniListSignedOut()
             if (!r.isSuccessful) throw IOException("$who answered with an error (${r.code})")
             runCatching { AppJson.parseToJsonElement(r.body.string()).jsonObject }.getOrElse { throw IOException("$who's answer makes no sense") }
         }

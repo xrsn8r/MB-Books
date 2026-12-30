@@ -17,6 +17,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
+import app.materialbox.books.data.Locker
+import app.materialbox.books.data.AniList
 import app.materialbox.books.data.AudioChapter
 import app.materialbox.books.data.AudioCopy
 import app.materialbox.books.data.AudioPart
@@ -94,7 +96,7 @@ abstract class Pages {
     @Volatile protected var answer = """Here: {"books":[{"title":"Winter Garden","author":"Ivy Lane","reason":"You finish quiet books by the sea, and this one keeps that stillness through a long winter."},{"title":"Moth and Moon","author":"Ivy Lane","reason":"It has the night-time wandering you liked in Night Ferry."},{"title":"Night Ferry","author":"Ivy Lane","reason":"Already yours."},{"title":"A Book That Isn't","author":"Nobody Real","reason":"Made up."}]}"""
     protected val home: String = "http://127.0.0.1:${server.address.port}"
     protected val app get() = RuntimeEnvironment.getApplication()
-    protected val container by lazy { AppContainer(app, Details(OkHttpClient(), home, home, home, home), torBoxBase = "$home/box", aiBase = "$home/ai", wikidata = home, works = Works(OkHttpClient(), "$home/ani", "$home/rn", "$home/rnp")) }
+    protected val container by lazy { AppContainer(app, Details(OkHttpClient(), home, home, home, home), torBoxBase = "$home/box", aiBase = "$home/ai", wikidata = home, works = Works(OkHttpClient(), "$home/ani", "$home/rn", "$home/rnp"), aniList = { AniList(RuntimeEnvironment.getApplication().filesDir, works, reads, library, scope, object : Locker { override fun lock(text: String) = text.reversed(); override fun open(locked: String) = locked.reversed() }, pauseMs = 0) }) }
     protected val ferry = "night ferry/lane"
 
     /** Its graphics have to be loaded on this thread first: from another one they stop everything. */
