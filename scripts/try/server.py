@@ -90,12 +90,15 @@ if any(n.get("text") in ("This page can't be shown", "This chapter can't be open
 if not reached or set(reached) != {"127.0.0.1:8099"}: sys.exit(f"::error::That went another way: {reached}")
 back(); print("Loads through the server, which passes the site's check")
 # The site doesn't want that pass, so its own page opens, by way of the server too, and closes once it lets the phone in.
-before = len(reached); guard = "page"; tap("More"); x, y = find("Look for new chapters"); adb("shell", "input", "tap", str(x), str(y))
-find("This closes by itself once the site lets you in", 20); time.sleep(1); shot("check"); let_in = True
+asked_with_page = 0; before = len(reached); guard = "page"; tap("More"); x, y = find("Look for new chapters"); adb("shell", "input", "tap", str(x), str(y))
+try: find("This closes by itself once the site lets you in", 20)
+except SystemExit: shot("no-check"); print("\n".join(l for l in adb("logcat", "-d").decode(errors="replace").splitlines() if re.search(r"chromium|cr_|WebView|materialbox", l))[-6000:]); raise
+time.sleep(1); shot("check"); let_in = True
 for _ in range(20):
     if any(n.get("text") == "Chapters" for n in nodes()): break
     time.sleep(1)
 else: shot("check-stays"); print("\n".join(l for l in adb("logcat", "-d").decode(errors="replace").splitlines() if re.search(r"chromium|cr_|WebView", l))[-6000:]); sys.exit(f"::error::The check doesn't close: {reached[before:]}")
 time.sleep(3); shot("checked")
+if asked_with_page == 0: sys.exit("::error::Nobody asked the site again after its check")
 if pid() != start: died("after the check")
 print("The site's own check opens and closes by itself"); guard = None; adb("reverse", "tcp:8099", "tcp:8099")

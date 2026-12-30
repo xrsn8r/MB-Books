@@ -175,7 +175,7 @@ class ThroughTest {
         // Before it's turned on as well.
         on = false; tried(mirror).let { r ->
             assertTrue("$r", r.values.all { it.ok == true }); assertTrue("$r", r["SERVER"]!!.said.startsWith("Version 1.22.0 answers in")); assertEquals("FlareSolverr works, with Chrome 152. It can pass many checks, but not all.", r["CHECKS"]!!.said)
-            assertEquals("203.0.113.5, which is your server. Without it, sites would see 198.51.100.7.", r["ADDRESS"]!!.said)
+            assertEquals("203.0.113.5, which is your server. Without it: 198.51.100.7.", r["ADDRESS"]!!.said)
         }
         assertTrue("/trace" in solved.single()); assertTrue("Nothing is kept of it", jar.all.isEmpty())
         own = "203.0.113.5"; solve = { MockResponse(code = 503) }; on = true

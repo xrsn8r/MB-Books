@@ -1,5 +1,6 @@
 package app.materialbox.books.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.materialbox.books.manga.SiteCover
 import androidx.compose.foundation.clickable
@@ -62,19 +63,19 @@ internal class ChaptersThere(val work: Work) {
 @Composable
 internal fun rememberChapters(w: Work, f: Followed?, shown: Boolean): ChaptersThere {
     val app = LocalAppContainer.current; val lists by app.chapters.state.collectAsLive(); val installed by app.extensions.state.collectAsLive(); val on = installed?.let { k -> k.installed.filter(k::on).map { it.pkg to it.code } }
-    val t = remember(w.id) { ChaptersThere(w) }; val l = f?.chapters
+    val t = remember(w.id) { ChaptersThere(w) }; var checked by rememberSaveable(w.id) { mutableStateOf(false) }; val l = f?.chapters
     t.followed = f; t.all = lists?.by?.get(f?.work?.id ?: w.id)?.takeIf { it.source == l?.source && it.url == l.url }?.all.orEmpty(); t.nobody = on?.isEmpty() == true
     t.link = { c -> app.scope.launch { app.chapters.link(w, c); t.search = null; t.switching = false } }
     // Only once you look at them: every site is asked.
     LaunchedEffect(shown, l?.source, l?.url, on, t.tries) {
         if (!shown || on == null || on.isEmpty()) return@LaunchedEffect
         t.busy = true; t.problem = null
-        if (f != null && l != null) attempt { app.chapters.refresh(f, t.tries > 0) }.onFailure { t.problem = it } else attempt { app.chapters.search(w) }.onSuccess { t.search = it }.onFailure { t.problem = it }
-        t.busy = false
+        if (f != null && l != null) attempt { app.chapters.refresh(f, t.tries > 0 || checked) }.onFailure { t.problem = it } else attempt { app.chapters.search(w) }.onSuccess { t.search = it }.onFailure { t.problem = it }
+        t.busy = false; checked = false
     }
     // The site opens by itself, and once it's closed this page asks again.
     val go = LocalGo.current; val wants = (t.problem as? ChallengeException)?.page ?: t.search?.takeIf { it.found.isEmpty() }?.checks()?.values?.firstOrNull()
-    LaunchedEffect(wants) { if (wants != null && app.passes.opens(wants)) go.check(wants) }
+    LaunchedEffect(wants) { if (wants != null && app.passes.opens(wants)) { checked = true; go.check(wants) } }
     return t
 }
 

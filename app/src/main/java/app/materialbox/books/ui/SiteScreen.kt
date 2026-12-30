@@ -10,7 +10,6 @@ import androidx.compose.runtime.LaunchedEffect
 import android.webkit.WebResourceResponse
 import android.webkit.WebResourceError
 import android.webkit.HttpAuthHandler
-import android.graphics.Bitmap
 import android.annotation.SuppressLint
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -63,12 +62,12 @@ fun SiteScreen(url: String, /** Only to be let in: it closes by itself then. */ 
             WebView(c).apply {
                 settings.javaScriptEnabled = true; settings.domStorageEnabled = true; settings.allowFileAccess = false; settings.allowContentAccess = false
                 webViewClient = object : WebViewClient() {
-                    private var asks = false
-                    override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) { asks = false }
-                    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) { if (request.isForMainFrame) asks = true }
-                    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) { if (request.isForMainFrame) asks = true }
-                    // Without a check there's nothing to wait for.
-                    override fun onPageFinished(view: WebView, url: String?) { if (!asks) inside = true }
+                    // Android may tell of an error before it tells that the page started, so what failed is known by its address.
+                    private val failed = HashSet<String>()
+                    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) { if (request.isForMainFrame) failed += "${request.url}" }
+                    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) { if (request.isForMainFrame) failed += "${request.url}" }
+                    // Without a check there's nothing to wait for. With one, it's the site's pass that counts.
+                    override fun onPageFinished(view: WebView, url: String?) { if (url != null && url !in failed) inside = true }
                     override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String?, realm: String?) { if (realm == app.through.realm) app.through.signIn.let { (n, p) -> handler.proceed(n, p) } else super.onReceivedHttpAuthRequest(view, handler, host, realm) }
                     // Stays on the web: a site can't open other apps from here.
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.url.scheme !in setOf("http", "https")

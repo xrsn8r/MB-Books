@@ -18,16 +18,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 extension = open(sys.argv[2], "rb").read()
 signer = sorted(glob.glob(os.environ["ANDROID_HOME"] + "/build-tools/*/apksigner"))[-1]
 key = re.search(r"SHA-256 digest: (\w+)", subprocess.run([signer, "verify", "--print-certs", sys.argv[2]], capture_output=True, text=True, check=True).stdout)[1]
+asked_with_page = 0 # Lists of chapters given to whoever passed the check on the page.
 let_in = False # Whether the check on the page goes well.
 guard = None # Who the site lets in: anybody, whoever passed its check on the page, or only the solver's browser.
 class Site(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
         if self.path == "/let-in": self.send_response(200 if let_in else 425); self.send_header("Content-Length", "0"); self.end_headers(); return
+        global asked_with_page
         cookie = self.headers.get("Cookie", ""); agent = self.headers.get("User-Agent", "")
         if guard == "page" and "cf_clearance=page" not in cookie or guard == "solver" and ("cf_clearance=solved" not in cookie or agent != "Solver/1"):
             body = b"<h1>Just a moment</h1><script>setInterval(function () { fetch('/let-in').then(function (r) { if (r.ok) { document.cookie = 'cf_clearance=page; path=/'; location.reload() } }) }, 1000)</script>"
             self.send_response(403); self.send_header("cf-mitigated", "challenge"); self.send_header("Content-Type", "text/html"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
+        if guard == "page" and self.path.endswith("/chapters") and "Referer" in self.headers and "Upgrade-Insecure-Requests" not in self.headers: asked_with_page += 1
         at = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(at.query).get("q", [""])[0]; at = at.path; body = None
         if at == "/repo.json": body = json.dumps({"meta": {"name": "Harbour extensions", "shortName": "H", "website": "https://a.example", "signingKeyFingerprint": key}})
         elif at == "/index.min.json": body = json.dumps([{"name": "Tachiyomi: Lighthouse", "pkg": "app.materialbox.testext", "apk": "light.apk", "lang": "en", "code": 3, "version": "1.6.3", "nsfw": 0, "sources": []}])
