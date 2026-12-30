@@ -235,7 +235,7 @@ if not any("Library" in (n.get("text"), n.get("content-desc")) for n in nodes())
 row("Addons"); tap("Addons"); row("Manga extensions"); tap("Manga extensions", "Through your server")
 def switch():
     n = next(n for n in nodes() if n.get("content-desc") == "Through your server"); l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds"))); adb("shell", "input", "tap", str((l + r) // 2), str((t + b) // 2))
-switch(); find("Your internet provider sees your server instead of the sites. Without it, nothing loads.", 15); shot("through-server"); adb("reverse", "--remove", "tcp:8099", check=True)
+switch(); find("Your internet provider sees your server instead of the sites. Without it, nothing loads.", 15); shot("through-server"); tap("Check that it works", "Check again", "server-check"); back(); adb("reverse", "--remove", "tcp:8099", check=True)
 def chapters():
     for _ in range(4):
         all = nodes()

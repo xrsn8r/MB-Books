@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.network.interceptor.ChallengeException
 import eu.kanade.tachiyomi.network.interceptor.ChallengeInterceptor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -44,11 +45,13 @@ class ThroughTest {
     private var on = true; private var port: Int? = null; private var token = "secret"
     /** Every connection the server made: what it was asked for. */
     private val reached = Collections.synchronizedList(ArrayList<String>())
+    @Volatile private var health = MockResponse(code = 404)
     private var solve: (String) -> MockResponse = { MockResponse(code = 503) }; private val solved = Collections.synchronizedList(ArrayList<String>())
     private val site = MockWebServer().apply { start() }
     private val server = MockWebServer().apply {
         dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.url.encodedPath == "/api/health") return health
                 if (request.headers["Authorization"] != "Bearer secret") return MockResponse(code = 401)
                 return when (request.url.encodedPath) { "/api/books/tunnel" -> MockResponse.Builder().webSocketUpgrade(Carrier()).build(); "/api/books/solve" -> { val b = request.body!!.utf8(); solved += b; solve(b) }; else -> MockResponse(code = 404) }
             }
@@ -161,4 +164,25 @@ class ThroughTest {
         on = false; site.dispatcher.let { guarded() }; val direct = "http://localhost:${site.port}/"
         assertTrue(assertThrows(IOException::class.java) { get(direct, reader) } is ChallengeException); assertEquals(2, solved.size)
     }
+
+    private suspend fun tried(mirror: String) = app.materialbox.books.manga.Trial(OkHttpClient(), through, passes, account, mirror).run().toList().last().mapKeys { it.key.name }
+
+    @Test fun triesEveryPart() = runBlocking {
+        // What a site is told depends on who comes: the server, or the phone itself.
+        val mirror = "http://localhost:${site.port}/trace"; var own = "198.51.100.7"
+        site.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest) = MockResponse(body = "fl=1\nip=${if (reached.size > seen) { seen = reached.size; "203.0.113.5" } else own}\nloc=US") }
+        health = MockResponse(body = """{"ok":true,"version":"1.22.0"}"""); solve = { MockResponse(body = """{"userAgent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36","cookies":[]}""") }
+        // Before it's turned on as well.
+        on = false; tried(mirror).let { r ->
+            assertTrue("$r", r.values.all { it.ok == true }); assertTrue("$r", r["SERVER"]!!.said.startsWith("Version 1.22.0 answers in")); assertEquals("FlareSolverr works, with Chrome 152. It can pass many checks, but not all.", r["CHECKS"]!!.said)
+            assertEquals("203.0.113.5, which is your server. Without it, sites would see 198.51.100.7.", r["ADDRESS"]!!.said)
+        }
+        assertTrue("/trace" in solved.single()); assertTrue("Nothing is kept of it", jar.all.isEmpty())
+        own = "203.0.113.5"; solve = { MockResponse(code = 503) }; on = true
+        tried(mirror).let { r -> assertEquals(false, r["ADDRESS"]!!.ok); assertNull(r["CHECKS"]!!.ok); assertEquals(true, r["SERVER"]!!.ok) }
+        solve = { MockResponse(code = 502) }; assertEquals(false, tried(mirror)["CHECKS"]!!.ok)
+        token = "old"; assertEquals("Your server signed this phone out", tried(mirror)["SERVER"]!!.said)
+        server.close(); tried(mirror).let { r -> assertTrue("$r", r.values.all { it.ok == false }); assertEquals("Your server can't be reached", r["SERVER"]!!.said) }
+    }
+    private var seen = 0
 }

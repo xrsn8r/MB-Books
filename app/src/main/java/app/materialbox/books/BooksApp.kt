@@ -1,5 +1,6 @@
 package app.materialbox.books
 
+import app.materialbox.books.manga.Trial
 import kotlinx.coroutines.runBlocking
 import app.materialbox.books.manga.SiteCover
 import app.materialbox.books.manga.Passes
@@ -83,7 +84,7 @@ open class BooksApp : Application(), SingletonImageLoader.Factory {
 }
 
 /** Everything that lives as long as the app does. */
-class AppContainer(app: Application, val details: Details? = null, torBoxBase: String = "https://api.torbox.app/v1/api", aiBase: String = "https://openrouter.ai/api/v1", wikidata: String = "https://query.wikidata.org", works: Works? = null, aniList: (AppContainer.() -> AniList)? = null, extensionFiles: ExtensionFiles? = null) {
+class AppContainer(app: Application, val details: Details? = null, torBoxBase: String = "https://api.torbox.app/v1/api", aiBase: String = "https://openrouter.ai/api/v1", wikidata: String = "https://query.wikidata.org", works: Works? = null, aniList: (AppContainer.() -> AniList)? = null, extensionFiles: ExtensionFiles? = null, trial: Trial? = null) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).apply { Through.system?.let(::proxySelector) }.build()
     val coverHttp by lazy { http.newBuilder().addInterceptor(Covers()).build() }
@@ -99,6 +100,7 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     val reads = Reads(dir, this.works, library, scope)
     val through: Through = Through(http, { (prefs.value.value ?: runBlocking { prefs.get() }).throughServer }, { sync.signIn }).also { it.guard() }
     val passes = Passes(dir, http, scope, through, { sync.signIn })
+    val trial = trial ?: Trial(http, through, passes, { sync.signIn })
     val extensions = Extensions(app, dir, through.wrap(http), extensionFiles ?: PhoneExtensions(app), through::ready).also { Extensions.prepare(app, NetworkHelper(app, checks = passes, way = through::wrap)) }
     val chapters = Chapters(dir, app.cacheDir, extensions, reads)
     val aniList = aniList?.invoke(this) ?: AniList(dir, this.works, reads, library, scope, PhoneLocker("anilist"))

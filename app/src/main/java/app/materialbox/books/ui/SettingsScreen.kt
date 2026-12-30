@@ -89,6 +89,7 @@ fun SettingsScreen(room: Dp) {
         }
         group("Your devices") {
             Line("Sync", syncLine(synced), onClick = { asked = "sync" }, end = more); CardLine()
+            Line("Extensions through your server", if (p.throughServer) "On · Check that it works" else "Off · Hides manga sites from your internet provider", onClick = { asked = "through" }, end = more); CardLine()
             Line("Backup", "Your library and settings in one file", onClick = { asked = "backup" }, end = more)
         }
         group("Reading and listening") {
@@ -114,6 +115,7 @@ fun SettingsScreen(room: Dp) {
         "languages" -> LanguagesSheet(p.languages, { asked = null }) { change -> app.change { it.copy(languages = change(it.languages)) } }
         "ai" -> OpenRouterSheet(p) { asked = null }
         "sync" -> SyncSheet { asked = null }
+        "through" -> GlassSheet({ asked = null }) { SheetTitle("Extensions through your server"); ThroughServer(Modifier.padding(18.dp, 0.dp, 18.dp, 26.dp)) }
         "backup" -> BackupSheet { asked = null }
         "likes" -> LikesSheet(p.likes) { asked = null }
         "pages" -> GlassSheet({ asked = null }) { SheetTitle("Pages"); PageSettings(p.reading) { change -> app.change { it.copy(reading = change(it.reading)) } } }

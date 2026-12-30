@@ -1,5 +1,6 @@
 package app.materialbox.books.manga
 
+import okhttp3.Response
 import kotlinx.coroutines.runBlocking
 import android.webkit.CookieManager
 import app.materialbox.books.data.Store
@@ -64,10 +65,17 @@ class Passes(dir: File, http: OkHttpClient, private val scope: CoroutineScope, p
     }
     override fun refused(page: String) { val url = page.toHttpUrlOrNull() ?: return; synchronized(busy) { passed -= url.host; failed[url.host] = now() }; scope.launch { forget(url) } }
 
+    private fun ask(url: String): Response? {
+        val (server, token) = account() ?: return null; val body = json.encodeToString(Page.serializer(), Page(url)).toRequestBody("application/json".toMediaType())
+        return http.newCall(Request.Builder().url("$server/api/books/solve").header("Authorization", "Bearer $token").post(body).build()).execute()
+    }
+    /** Lets FlareSolverr open a page. What it says it is, or null when it isn't there. */
+    fun tries(page: String): String? = (ask(page) ?: throw IOException("Turn on Sync in Settings first")).use { r ->
+        when { r.code == 503 -> null; r.code == 404 -> throw IOException("Update your server first: it can't do this yet"); !r.isSuccessful -> throw IOException("FlareSolverr runs, but couldn't open a page"); else -> { synchronized(busy) { missing = 0 }; json.decodeFromString(Solved.serializer(), r.body.string()).userAgent } }
+    }
+
     private suspend fun solve(url: HttpUrl): Boolean {
-        val (server, token) = account() ?: return false
-        val body = json.encodeToString(Page.serializer(), Page("$url")).toRequestBody("application/json".toMediaType())
-        val s = http.newCall(Request.Builder().url("$server/api/books/solve").header("Authorization", "Bearer $token").post(body).build()).execute().use { r ->
+        val s = (ask("$url") ?: return false).use { r ->
             if (r.code == 503 || r.code == 404) synchronized(busy) { missing = now() }
             if (!r.isSuccessful) return false; json.decodeFromString(Solved.serializer(), r.body.string())
         }

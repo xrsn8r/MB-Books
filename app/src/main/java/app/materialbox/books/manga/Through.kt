@@ -65,13 +65,13 @@ class Through(http: OkHttpClient, /** Whether it's turned on. */ private val on:
     val isOn get() = on()
 
     /** A client that goes the way you chose. Names of sites aren't looked up here then either. */
-    fun wrap(http: OkHttpClient): OkHttpClient = http.newBuilder().socketFactory(Sockets()).proxySelector(selector { Proxy.NO_PROXY })
-        .dns { host -> if (on()) listOf(InetAddress.getByAddress(host, NOWHERE)) else Dns.SYSTEM.lookup(host) }.build()
+    fun wrap(http: OkHttpClient, /** To try it before it's turned on. */ always: Boolean = false): OkHttpClient = http.newBuilder().socketFactory(Sockets(always)).proxySelector(selector(always) { Proxy.NO_PROXY })
+        .dns { host -> if (always || on()) listOf(InetAddress.getByAddress(host, NOWHERE)) else Dns.SYSTEM.lookup(host) }.build()
 
     /** Extensions that don't use the app's own client end up at the door without the password, rather than at the site. */
     fun guard() { ProxySelector.setDefault(selector { Proxy(Proxy.Type.HTTP, InetSocketAddress(door.inetAddress, door.localPort)) }) }
-    private fun selector(there: () -> Proxy) = object : ProxySelector() {
-        override fun select(uri: URI?): List<Proxy> = if (on()) listOf(there()) else system?.select(uri) ?: listOf(Proxy.NO_PROXY)
+    private fun selector(always: Boolean = false, there: () -> Proxy) = object : ProxySelector() {
+        override fun select(uri: URI?): List<Proxy> = if (always || on()) listOf(there()) else system?.select(uri) ?: listOf(Proxy.NO_PROXY)
         override fun connectFailed(uri: URI?, sa: SocketAddress?, e: IOException?) { if (!on()) system?.connectFailed(uri, sa, e) }
     }
 
@@ -130,17 +130,17 @@ class Through(http: OkHttpClient, /** Whether it's turned on. */ private val on:
         } catch (_: IOException) { } catch (_: IllegalArgumentException) { } catch (_: java.net.URISyntaxException) { }
     }
 
-    private inner class Sockets : SocketFactory() {
-        override fun createSocket(): Socket = Way().also { open += it }
+    private inner class Sockets(private val always: Boolean) : SocketFactory() {
+        override fun createSocket(): Socket = Way(always).also { open += it }
         override fun createSocket(host: String?, port: Int) = throw UnsupportedOperationException()
         override fun createSocket(host: String?, port: Int, localHost: InetAddress?, localPort: Int) = throw UnsupportedOperationException()
         override fun createSocket(host: InetAddress?, port: Int) = throw UnsupportedOperationException()
         override fun createSocket(address: InetAddress?, port: Int, localAddress: InetAddress?, localPort: Int) = throw UnsupportedOperationException()
     }
     /** Decides where it goes when it's used, not before. */
-    private inner class Way : Socket() {
+    private inner class Way(private val always: Boolean) : Socket() {
         override fun connect(endpoint: SocketAddress, timeout: Int) {
-            if (!on()) return super.connect(endpoint, timeout)
+            if (!always && !on()) return super.connect(endpoint, timeout)
             val to = endpoint as InetSocketAddress; super.connect(InetSocketAddress(door.inetAddress, door.localPort), timeout)
             val name = to.hostString.let { if (':' in it) "[$it]" else it }
             soTimeout = 30_000; getOutputStream().write("CONNECT $name:${to.port} HTTP/1.1\r\nHost: $name:${to.port}\r\nProxy-Authorization: $login\r\n\r\n".toByteArray())

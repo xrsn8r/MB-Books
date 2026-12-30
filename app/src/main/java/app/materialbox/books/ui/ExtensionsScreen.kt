@@ -89,7 +89,7 @@ fun ExtensionsScreen(onBack: () -> Unit) {
             GlassField(link, { link = it; problem = null }, "Paste a repository link", "Add", busy = busy) { browse(link) }
             Text(problem ?: "They're made for Mihon, by others. Unlike addons, they can't be closed off, so only add them from people you trust.", Modifier.padding(28.dp, 12.dp), style = MaterialTheme.typography.bodyMedium, color = if (problem != null) MaterialTheme.colorScheme.error else quiet)
         }
-        item { ThroughServer(); Spacer(Modifier.height(12.dp)) }
+        item { ThroughServer(Modifier.padding(horizontal = 18.dp)); Spacer(Modifier.height(12.dp)) }
         val repos = state?.repos.orEmpty()
         if (repos.isNotEmpty()) item {
             SmallHeading("Repositories", Modifier.padding(top = 10.dp, bottom = 10.dp))
@@ -117,19 +117,6 @@ fun ExtensionsScreen(onBack: () -> Unit) {
     if (more) GlassSheet({ more = false }) { close -> SheetTitle("Manga extensions"); Line("Update all", "Gets the newest version of each one", Modifier.padding(horizontal = 6.dp), { close(); go.say("Updating extensions…") { val n = app.extensions.update(); if (n == 0) "All extensions are up to date" else if (n == 1) "Updated one extension" else "Updated $n extensions" } }); Spacer(Modifier.height(20.dp)) }
     found?.let { (repo, list) -> ExtensionList(repo, list, state) { found = null } }
     setting?.let { ExtensionSheet(it) { setting = null } }
-}
-
-/** Your own server in between, so the network you're on doesn't know the sites. */
-@Composable
-private fun ThroughServer() {
-    val app = LocalAppContainer.current; val prefs by app.prefs.value.collectAsLive(); val s by app.sync.state.collectAsLive(); val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }; var problem by remember { mutableStateOf<String?>(null) }; val on = prefs?.throughServer == true
-    GlassCard(Modifier.padding(horizontal = 18.dp)) {
-        Line("Through your server", problem ?: when { on && !s.signedIn -> "Sign in to your server again, or nothing loads"; on -> "Your internet provider sees your server instead of the sites. Without it, nothing loads."; !s.signedIn -> "Hides the sites from your internet provider. Turn on Sync in Settings first."; else -> "Hides the sites from your internet provider" }) {
-            if (busy) CircularProgressIndicator(Modifier.size(28.dp), color = ink, strokeWidth = 3.dp)
-            else Toggle(on, "Through your server") { new -> busy = true; problem = null; scope.launch { attempt { app.throughServer(new) }.onFailure { problem = it.message ?: "That didn't work" }; busy = false } }
-        }
-    }
 }
 
 private fun about(e: Extension) = listOfNotNull(language(e.lang) ?: "Several languages", e.version, if (e.adult) "18+" else null).joinToString(" · ")

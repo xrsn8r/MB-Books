@@ -135,7 +135,12 @@ fun AppRoot() {
     var query by rememberSaveable { mutableStateOf("") }; var seek by rememberSaveable { mutableStateOf("") }; var said by remember { mutableStateOf<String?>(null) }
     // The last audiobook stays in the bar, also when nothing was played since the app opened.
     val heard = books?.let { all -> all.firstOrNull { it.id == now.book && it.audio != null } ?: all.filter { it.audio != null && it.listenedLast && it.shelf == ShelfKind.READING }.maxByOrNull { it.opened } }
-    fun tab(i: Int) { nav.navigate(routes[i]) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } }
+    fun tab(i: Int) {
+        // Chosen from a page further in, a tab leads back to its beginning. Home is under every other tab, so it only counts when it's alone.
+        val inside = i > 0 || routes.drop(1).none { runCatching { nav.getBackStackEntry(it) }.isSuccess }
+        if (inside && nav.popBackStack(routes[i], inclusive = false)) return
+        nav.navigate(routes[i]) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true }
+    }
     val ask = askToNotify()
     val go = remember(nav) {
         val work = { w: Work -> nav.navigate(WorkRoute(AppJson.encodeToString(w.copy(tomes = emptyList())))) { launchSingleTop = true } }

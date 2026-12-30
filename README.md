@@ -53,6 +53,7 @@ Mihon extensions are small Android apps made by others. Unlike addons, they can'
 
 With **Through your server** on (**Settings → Addons → Manga extensions**), everything extensions load goes through your own [MaterialBox server](https://github.com/xrsn8r/MaterialBox/tree/main/server) (1.22.0 or later): searches, covers, pages, and the sites themselves when they open in the app. Your internet provider sees a connection to your server, and not which sites you visit. It needs **Sync**, and is off until you turn it on, on each device.
 
+- **Check that it works**, right below the switch and under **Settings → Extensions through your server**, tries your server, the address that sites see, and FlareSolverr. It opens a page of Cloudflare's for that, which tells your address.
 - If the server can't be reached, nothing loads. It never goes back to the direct way by itself.
 - It covers what extensions do in this app. Your browser, other apps, addons and downloads through TorBox go their usual way.
 - The sites, and whoever hosts your server, see your server's address instead of yours. Some sites don't let servers in.
