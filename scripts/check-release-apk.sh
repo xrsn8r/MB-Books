@@ -31,6 +31,9 @@ for cls in eu.kanade.tachiyomi.source.online.HttpSource eu.kanade.tachiyomi.sour
   if grep -qE "^C .*[[:space:]]${cls//./\\.}$" <<< "$DEX"; then echo "extensions can use: $cls"
   else echo "::error::R8 removed or renamed $cls; Mihon extensions would fail"; status=1; fi
 done
+# Private, but some extensions replace it by name.
+if grep -qE "HttpSource .*headers\\\$delegate" <<< "$DEX"; then echo "extensions can use: the headers of HttpSource"
+else echo "::error::R8 removed or renamed a private field that extensions use"; status=1; fi
 FILES=$(unzip -l "$APK")
 for abi in arm64-v8a armeabi-v7a x86_64; do
   if grep -q "lib/$abi/libquickjs.so" <<< "$FILES"; then echo "engine included: $abi"

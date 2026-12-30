@@ -1,5 +1,10 @@
 package app.materialbox.books
 
+import app.materialbox.books.manga.Passes
+import app.materialbox.books.manga.Through
+import app.materialbox.books.manga.Trial
+import androidx.compose.ui.graphics.asAndroidBitmap
+import okhttp3.OkHttpClient
 import app.materialbox.books.player.Heard
 import app.materialbox.books.data.ShelfKind
 import androidx.compose.ui.test.performScrollToIndex
@@ -42,6 +47,20 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi", application = Application::class)
 class ScreensTest : Pages() {
+    private val tried = kotlinx.coroutines.flow.MutableStateFlow<Map<Trial.Part, Trial.Found>>(emptyMap())
+    override val trial by lazy { val t = Through(OkHttpClient(), { false }, { null }) { true }; object : Trial(OkHttpClient(), t, Passes(java.io.File(app.cacheDir, "p"), OkHttpClient(), kotlinx.coroutines.GlobalScope, t, { null }), { null }) { override fun run() = tried } }
+
+    @Test fun seesWhetherTheServerWorks() {
+        val server = Trial.Part.SERVER; val address = Trial.Part.ADDRESS; val checks = Trial.Part.CHECKS; fun f(ok: Boolean?, said: String) = Trial.Found(ok, said)
+        fill(); show(); tap("Settings"); see("Extensions through your server"); press("Extensions through your server"); settle(20); shot("through", true)
+        tried.value = mapOf(server to f(true, "Version 1.22.0 answers in 84 ms and lets extensions through")); press("Check that it works"); settle(20); compose.onNodeWithText("Checking…").assertExists()
+        tried.value += mapOf(address to f(true, "203.0.113.5, which is your server. Without it: 2001:db8:85a3:8d3:1319:8a2e:370:7348."), checks to f(true, "FlareSolverr works, with Chrome 152. It can pass many checks, but not all.")); settle(20); compose.onNodeWithText("It works, but it's off").assertExists()
+        run { container.prefs.update { it.copy(throughServer = true) } }; settle(20); compose.onNodeWithText("It works").assertExists(); top("trial-works")
+        tried.value = mapOf(server to f(false, "Your server can't be reached"), address to f(false, "Your server can't be reached, so nothing was loaded"), checks to f(null, "FlareSolverr isn't running on your server. Sites' checks open in the app instead.")); settle(20); compose.onNodeWithText("Something's wrong").assertExists(); top("trial-wrong")
+    }
+    /** The sheet on top of another one. */
+    private fun top(name: String) { val dir = System.getenv("MB_SHOTS") ?: return; val all = compose.onAllNodes(androidx.compose.ui.test.isDialog()); val b = all[all.fetchSemanticsNodes().size - 1].captureToImage().asAndroidBitmap(); java.io.File(dir, "$name.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
+
     @Test fun homeShowsTheBookYoureIn() {
         fill(); show(); play()
         compose.onNodeWithText("Chapter 3 · 45%").assertExists(); shot("home")
@@ -165,6 +184,11 @@ class ScreensTest : Pages() {
         fill(); show(); play(); tap("Library"); shot("library"); press("Finished"); compose.onNodeWithText("The Lamplighter").assertExists(); compose.onAllNodesWithText("Paper Boats").fetchSemanticsNodes().let { assertEquals(0, it.size) }
         tap("Search"); until("popular") { compose.onAllNodesWithText("Popular in", substring = true).fetchSemanticsNodes().isNotEmpty() }; until("tiles") { container.genres.state.value!!.by.size == 9 }; settle(20); shot("search")
         compose.onNodeWithContentDescription("Titles and authors").performTextInput("night ferry"); compose.mainClock.advanceTimeBy(600); until("found") { compose.onAllNodesWithText("Ivy Lane · 1920").fetchSemanticsNodes().isNotEmpty() }; shot("search-found")
+    }
+
+    @Test fun aTabLeadsBackToItsBeginning() {
+        fill(); show()
+        for (tab in listOf("Library", "Home")) { tap(tab); settle(20); compose.onAllNodes(androidx.compose.ui.test.hasText("Paper Boats", substring = true) or androidx.compose.ui.test.hasContentDescription("Paper Boats", substring = true) or androidx.compose.ui.test.hasContentDescription("Night Ferry", substring = true))[0].performClick(); settle(20); compose.onNodeWithContentDescription("Back").assertExists(); tap(tab); settle(20); compose.onNodeWithContentDescription("Back").assertDoesNotExist() }
     }
 
     @Test fun settingsAndAddons() {

@@ -133,13 +133,14 @@ fun ChapterScreen(work: String, first: String, onBack: () -> Unit) {
     val kept by app.reads.kept.collectAsLive(); val lists by app.chapters.state.collectAsLive(); val f = kept?.works?.firstOrNull { it.work.id == work }; val all = lists?.by?.get(work)?.all.orEmpty(); val c = all.firstOrNull { it.key == at }
     var open by remember { mutableStateOf<Result<Shown>?>(null) }
     LaunchedEffect(c?.url, f?.chapters?.source, tries) { val l = f?.chapters ?: return@LaunchedEffect; open = null; if (c != null) open = attempt { Shown(app.chapters.open(l, c)) } }
-    // Coming back from the site itself, it may let you in.
+    // The site opens by itself, and closes once it lets you in. Then this starts again.
     val site = (open?.exceptionOrNull() as? ChallengeException)?.page
+    LaunchedEffect(site) { if (site != null && app.passes.opens(site)) go.check(site) }
     SystemIcons(dark = false)
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         val o = open?.getOrNull()
         if (kept != null && lists != null && c == null) Nothing("This chapter isn't there any more", "Look at the list again.", Modifier.align(Alignment.Center)) { PillButton("Back", null, bright = true, onClick = onBack) }
-        else if (open?.isFailure == true) Nothing("This chapter can't be opened", open?.exceptionOrNull()?.message.orEmpty(), Modifier.align(Alignment.Center)) { if (site != null) PillButton("Open the site", null, bright = true) { go.site(site) }; PillButton("Try again", null, bright = site == null) { tries++ }; PillButton("Back", null, onClick = onBack) }
+        else if (open?.isFailure == true) Nothing("This chapter can't be opened", open?.exceptionOrNull()?.message.orEmpty(), Modifier.align(Alignment.Center)) { if (site != null) PillButton("Open the site", null, bright = true) { go.check(site) }; PillButton("Try again", null, bright = site == null) { tries++ }; PillButton("Back", null, onClick = onBack) }
         else if (o != null && c != null && f != null) key(o) {
             val next = Chapters.after(all, c.key); val l = f.chapters
             Pages(o, c.name, work, l?.page?.takeIf { l.at == c.key && it < o.leaves.size - 1 } ?: 0, { page, last -> app.scope.launch { if (last >= o.leaves.size - 1) app.reads.chapters(work, listOf(c.key), true, next == null) else app.reads.chapter(work, c.key, page) } }, onBack) { close ->

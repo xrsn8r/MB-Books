@@ -19,5 +19,6 @@ data class Prefs(
     val torBox: String? = null, val wifiOnly: Boolean = true, val reading: Reading = Reading(), val speed: Float = 1f,
     /** For recommendations: an OpenRouter key and a model there. */ val aiKey: String? = null, val aiModel: AiModel? = null, /** What you like, in your own words. */ val likes: String = "", val aiAuto: Boolean = true,
     val languages: Languages = Languages(),
+    /** What Mihon extensions load goes through your own server. */ val throughServer: Boolean = false,
     /** The OpenRouter key and model are the same as in MaterialBox, once you sync. */ val shareKey: Boolean = true,
 )

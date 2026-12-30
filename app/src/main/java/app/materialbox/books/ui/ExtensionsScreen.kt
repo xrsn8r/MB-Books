@@ -89,6 +89,7 @@ fun ExtensionsScreen(onBack: () -> Unit) {
             GlassField(link, { link = it; problem = null }, "Paste a repository link", "Add", busy = busy) { browse(link) }
             Text(problem ?: "They're made for Mihon, by others. Unlike addons, they can't be closed off, so only add them from people you trust.", Modifier.padding(28.dp, 12.dp), style = MaterialTheme.typography.bodyMedium, color = if (problem != null) MaterialTheme.colorScheme.error else quiet)
         }
+        item { ThroughServer(Modifier.padding(horizontal = 18.dp)); Spacer(Modifier.height(12.dp)) }
         val repos = state?.repos.orEmpty()
         if (repos.isNotEmpty()) item {
             SmallHeading("Repositories", Modifier.padding(top = 10.dp, bottom = 10.dp))
