@@ -31,6 +31,11 @@ for cls in eu.kanade.tachiyomi.source.online.HttpSource eu.kanade.tachiyomi.sour
   if grep -qE "^C .*[[:space:]]${cls//./\\.}$" <<< "$DEX"; then echo "extensions can use: $cls"
   else echo "::error::R8 removed or renamed $cls; Mihon extensions would fail"; status=1; fi
 done
+# The steps that extensions look for by name before they load anything.
+for cls in UncaughtExceptionInterceptor UserAgentInterceptor CloudflareInterceptor; do
+  if grep -qE "^C .*eu\.kanade\.tachiyomi\.network\.interceptor\.$cls$" <<< "$DEX"; then echo "extensions can find: $cls"
+  else echo "::error::R8 removed or renamed $cls; many Mihon extensions would refuse to run"; status=1; fi
+done
 # Private, but some extensions replace it by name.
 if grep -qE "HttpSource .*headers\\\$delegate" <<< "$DEX"; then echo "extensions can use: the headers of HttpSource"
 else echo "::error::R8 removed or renamed a private field that extensions use"; status=1; fi

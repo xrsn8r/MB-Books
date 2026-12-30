@@ -104,6 +104,10 @@ internal object Everything {
     fun check(source: ConfigurableSource) {
         // The private side of the source, which some extensions replace.
         eu.kanade.tachiyomi.source.online.HttpSource::class.java.getDeclaredField("headers\$delegate").let { f -> f.isAccessible = true; val old = f.get(source) as Lazy<*>; f.set(source, lazy { old.value }); same("headers", old.value, (source as eu.kanade.tachiyomi.source.online.HttpSource).headers) }
+        // How pages are loaded. Many extensions refuse to run without Mihon's own steps, look for them by name, and unpack the answers themselves.
+        val steps = (source as eu.kanade.tachiyomi.source.online.HttpSource).client.newBuilder()
+        same("steps", emptyList<String>(), listOf("UncaughtExceptionInterceptor", "UserAgentInterceptor", "CloudflareInterceptor") - steps.interceptors().map { it.javaClass.simpleName }.toSet())
+        same("no unpacking", 0, (steps.interceptors() + steps.networkInterceptors()).count { it is okhttp3.CompressionInterceptor })
         val json: Json = Injekt.get(); val site = "http://a.example/".toHttpUrl()
         // Kotlin's own classes. A reference like Entry::title replaces a function of one.
         val all = listOf(Entry("Long one", 2), Entry("One", 1)); same("references", listOf(1, 2), all.sortedBy(Entry::number).map(Entry::number)); same("lengths", listOf(8, 3), all.map(Entry::long))

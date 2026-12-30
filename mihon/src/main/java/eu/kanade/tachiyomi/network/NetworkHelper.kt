@@ -4,13 +4,12 @@ package eu.kanade.tachiyomi.network
 import eu.kanade.tachiyomi.network.interceptor.Checks
 import android.content.Context
 import android.webkit.WebSettings
-import eu.kanade.tachiyomi.network.interceptor.ChallengeInterceptor
+import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
 import okhttp3.Cache
 import okhttp3.CookieJar
 import okhttp3.OkHttpClient
-import okhttp3.brotli.BrotliInterceptor
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -18,14 +17,14 @@ import java.util.concurrent.TimeUnit
 class NetworkHelper(private val context: Context, jar: CookieJar? = null, private val checks: Checks? = null, /** Which way everything goes. */ private val way: (OkHttpClient) -> OkHttpClient = { it }) {
     val cookieJar = AndroidCookieJar()
 
+    /** Extensions look for these interceptors by name, move them and add their own unpacking, so they're the same ones as Mihon's and nothing more. */
     val client: OkHttpClient by lazy {
         way(OkHttpClient()).newBuilder().cookieJar(jar ?: cookieJar)
             .connectTimeout(30, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).callTimeout(2, TimeUnit.MINUTES)
             .cache(Cache(File(context.cacheDir, "extension-pages"), 5L * 1024 * 1024))
             .addInterceptor(UncaughtExceptionInterceptor())
             .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
-            .addInterceptor(BrotliInterceptor)
-            .addInterceptor(ChallengeInterceptor(checks))
+            .addInterceptor(CloudflareInterceptor(checks))
             .build()
     }
 

@@ -21,7 +21,8 @@ interface Checks {
     fun refused(page: String)
 }
 
-class ChallengeInterceptor(private val checks: Checks? = null) : Interceptor {
+/** Has Mihon's name, as extensions look for it by that. */
+class CloudflareInterceptor(private val checks: Checks? = null) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request(); val url = request.url
         ask(chain, request)?.let { return it }

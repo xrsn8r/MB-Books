@@ -5,7 +5,7 @@ This module has them, taken from Mihon (2c21221, extension library 1.6) under th
 (see LICENSE). Mihon's makers have nothing to do with MB Books.
 
 Changed for MB Books, and marked at their top: `NetworkHelper`, `JavaScriptEngine`, `AppInfo` and `ImageDecoder` do the same with
-what MB Books has, `QuickJs` runs on the engine its own addons use, with the same functions as the original, and `ChallengeInterceptor` leaves a site's check for
+what MB Books has, `QuickJs` runs on the engine its own addons use, with the same functions as the original, and `CloudflareInterceptor` leaves a site's check for
 humans to your server, or shows it to you. `FilterList` doesn't need Compose.
 
 `consumer-rules.pro` keeps everything extensions can reach, whole and open: a function the app itself never replaces must still
