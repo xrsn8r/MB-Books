@@ -11,6 +11,7 @@ class Server(BaseHTTPRequestHandler):
         if self.path == "/api/pair/claim": self.say(200, {"code": "WXYZ-2345", "secret": "s", "expiresInSeconds": 600, "intervalSeconds": 1})
         elif self.path == "/api/pair/poll": self.say(200, {"token": "t", "deviceId": "d", "profiles": [{"id": "me", "name": "Me", "color": 1, "createdAt": 1}]})
         elif self.headers.get("Authorization") != "Bearer t": self.say(401, {})
+        elif self.path.startswith("/api/books/sync"): self.say(200, {"seq": 0, "changes": [], "more": False})
         elif self.path == "/api/books/solve":
             solves.append(asked["url"])
             if solver: self.say(200, {"userAgent": "Solver/1", "cookies": [{"name": "cf_clearance", "value": "solved", "domain": "127.0.0.1", "path": "/", "expires": time.time() + 9999}]})
@@ -18,6 +19,8 @@ class Server(BaseHTTPRequestHandler):
         else: self.say(404, {})
     def do_GET(self):
         if self.path == "/api/profiles": return self.say(200, [{"id": "me", "name": "Me", "color": 1, "createdAt": 1}])
+        if self.path == "/api/health": return self.say(200, {"ok": True, "version": "1.22.0"})
+        if self.path.startswith("/api/books/sync"): return self.say(200, {"seq": 0, "changes": [], "more": False})
         if self.path != "/api/books/tunnel" or self.headers.get("Authorization") != "Bearer t": return self.say(404, {})
         self.send_response(101); self.send_header("Upgrade", "websocket"); self.send_header("Connection", "Upgrade")
         self.send_header("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1((self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()); self.end_headers(); self.wfile.flush(); self.close_connection = True
@@ -57,12 +60,15 @@ def write(label, text):
     """Types into a field, and puts the keyboard away: it covers the rest of a small screen."""
     x, y = find(label); adb("shell", "input", "tap", str(x), str(y)); time.sleep(1); adb("shell", "input", "text", text); time.sleep(1)
     if b"mInputShown=true" in adb("shell", "dumpsys", "input_method"): back()
-tap("Settings"); row("Sync"); tap("Sync", "Your server's address"); write("Your server's address", "http://127.0.0.1:8098"); write("Code", "WXYZ-2345"); shot("signing-in"); tap("Sign in", name="signed-in"); find("Who's reading?", 15); back()
+tap("Settings"); row("Sync"); tap("Sync", "Your server's address"); write("Your server's address", "http://127.0.0.1:8098"); write("Code", "WXYZ-2345"); shot("signing-in"); tap("Sign in", name="signed-in"); find("Me on 127.0.0.1:8098", 15); back()
 if not any("Library" in (n.get("text"), n.get("content-desc")) for n in nodes()): back()
 row("Addons"); tap("Addons"); row("Manga extensions"); tap("Manga extensions", "Through your server")
 def switch():
     n = next(n for n in nodes() if n.get("content-desc") == "Through your server"); l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds"))); adb("shell", "input", "tap", str((l + r) // 2), str((t + b) // 2))
-switch(); find("Your internet provider sees your server instead of the sites. Without it, nothing loads.", 15); shot("through-server"); tap("Check that it works", "Check again", "server-check"); back(); adb("reverse", "--remove", "tcp:8099", check=True)
+switch(); find("Your internet provider sees your server instead of the sites. Without it, nothing loads.", 15); shot("through-server"); tap("Check that it works", "Check again", "server-check"); time.sleep(6); shot("server-check"); back()
+if not any(n.get("text") == "Manga extensions" for n in nodes()): back()
+if "www.cloudflare.com:443" not in reached or len(solves) != 1: sys.exit(f"::error::Checking the server tried something else: {reached} {solves}")
+reached.clear(); solves.clear(); adb("reverse", "--remove", "tcp:8099", check=True)
 def chapters():
     for _ in range(4):
         all = nodes()
