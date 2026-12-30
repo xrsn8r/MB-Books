@@ -14,6 +14,13 @@ jobs:
   emulator:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # Each walk gets an emulator of its own, so that together they take as long as the longest.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { walk: books, parts: "pages book audio random crash" }
+          - { walk: manga, parts: "manga server random" }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -45,12 +52,12 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim
-          script: python3 scripts/try-app.py app/build/outputs/apk/release/app-release.apk testext/build/outputs/apk/debug/testext-debug.apk
+          script: python3 scripts/try-app.py app/build/outputs/apk/release/app-release.apk testext/build/outputs/apk/debug/testext-debug.apk ${{ matrix.parts }}
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: shots
+          name: shots-${{ matrix.walk }}
           path: shots
           if-no-files-found: ignore
           retention-days: 7
