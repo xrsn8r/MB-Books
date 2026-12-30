@@ -1,6 +1,7 @@
 // Written for MB Books in place of Mihon's, with the same members.
 package eu.kanade.tachiyomi.network
 
+import eu.kanade.tachiyomi.network.interceptor.Checks
 import android.content.Context
 import android.webkit.WebSettings
 import eu.kanade.tachiyomi.network.interceptor.ChallengeInterceptor
@@ -14,17 +15,17 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 /** What extensions load pages with. Its cookies are the ones of the app's web page, so signing in or a check there counts here too. */
-class NetworkHelper(private val context: Context, jar: CookieJar? = null) {
+class NetworkHelper(private val context: Context, jar: CookieJar? = null, private val checks: Checks? = null, /** Which way everything goes. */ private val way: (OkHttpClient) -> OkHttpClient = { it }) {
     val cookieJar = AndroidCookieJar()
 
     val client: OkHttpClient by lazy {
-        OkHttpClient.Builder().cookieJar(jar ?: cookieJar)
+        way(OkHttpClient()).newBuilder().cookieJar(jar ?: cookieJar)
             .connectTimeout(30, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).callTimeout(2, TimeUnit.MINUTES)
             .cache(Cache(File(context.cacheDir, "extension-pages"), 5L * 1024 * 1024))
             .addInterceptor(UncaughtExceptionInterceptor())
             .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
             .addInterceptor(BrotliInterceptor)
-            .addInterceptor(ChallengeInterceptor())
+            .addInterceptor(ChallengeInterceptor(checks))
             .build()
     }
 

@@ -58,7 +58,7 @@ class Chapters(dir: File, private val cache: File, private val extensions: Exten
         val all = extensions.sources().map { s ->
             async(Dispatchers.IO) {
                 s to attempt {
-                    withTimeoutOrNull(30.seconds) {
+                    withTimeoutOrNull(60.seconds) {
                         for (q in if (query != null) listOf(query) else listOfNotNull(w.title, w.other).distinct()) s.getSearchManga(1, q, s.getFilterList()).mangas.takeIf { it.isNotEmpty() }?.let { return@withTimeoutOrNull it }
                         emptyList()
                     } ?: throw IOException("It took too long to answer")
@@ -147,7 +147,8 @@ internal suspend fun <T> told(work: suspend () -> T): T = attempt { work() }.get
 internal fun Throwable.told(): Throwable = generateSequence(this) { it.cause }.take(6).firstOrNull { it is ChallengeException } ?: when (this) {
     is java.net.UnknownHostException, is java.net.ConnectException -> IOException("The site can't be reached", this)
     is java.net.SocketTimeoutException, is java.io.InterruptedIOException -> IOException("The site took too long to answer", this)
-    is IOException -> if (message.isNullOrBlank()) IOException("The site didn't answer", this) else this
+    is IOException -> if ("authenticate with proxy" in message.orEmpty() || "CONNECT: 407" in message.orEmpty()) IOException("This extension goes its own way, which isn't through your server", this)
+        else if (message.isNullOrBlank()) IOException("The site didn't answer", this) else this
     is LinkageError -> IOException("This extension needs something MB Books doesn't have", this)
     else -> IOException(message?.takeIf { it.isNotBlank() && it.length < 160 } ?: "The extension couldn't read the site", this)
 }

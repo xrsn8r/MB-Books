@@ -53,7 +53,7 @@ class NotWorking(e: Extension, cause: Throwable) : IOException("It can't start i
 }
 
 /** Mihon extensions you added. They run with everything this app may do, so each maker has to be trusted first. */
-class Extensions(private val app: Context, dir: File, private val http: OkHttpClient, private val files: ExtensionFiles = PhoneExtensions(app)) {
+class Extensions(private val app: Context, dir: File, private val http: OkHttpClient, private val files: ExtensionFiles = PhoneExtensions(app), /** Before anything of an extension runs. */ private val before: suspend () -> Unit = {}) {
     @Serializable data class Kept(val repos: List<ExtensionRepo> = emptyList(), /** Best first. */ val installed: List<Extension> = emptyList(), /** Turned off. */ val off: Set<String> = emptySet(), /** Whose extensions you said may run. */ val trusted: Set<String> = emptySet(), /** Sites of extensions with several that you don't want. */ val hidden: Set<Long> = emptySet()) {
         fun on(e: Extension) = e.pkg !in off
     }
@@ -112,7 +112,12 @@ class Extensions(private val app: Context, dir: File, private val http: OkHttpCl
     suspend fun sources(): List<Source> { val k = store.get(); return k.installed.filter(k::on).flatMap { sources(it).getOrDefault(emptyList()) }.filter { it.id !in k.hidden } }
     suspend fun source(id: Long): Source? { val k = store.get(); return k.installed.filter(k::on).firstNotNullOfOrNull { e -> sources(e).getOrNull()?.firstOrNull { it.id == id } } }
 
-    private suspend fun run(e: Extension): Result<List<Source>> = open.getOrPut(e.pkg) {
+    private suspend fun run(e: Extension): Result<List<Source>> {
+        // This may well work the next time.
+        if (e.pkg !in open) attempt { before() }.onFailure { return Result.failure(it) }
+        return start(e)
+    }
+    private suspend fun start(e: Extension): Result<List<Source>> = open.getOrPut(e.pkg) {
         withContext(Dispatchers.IO) {
             attempt {
                 val apk = file(e); val said = files.inspect(apk) ?: throw IOException("Its file is gone. Add it again.")

@@ -94,7 +94,7 @@ fun Backdrop(cover: String?, modifier: Modifier = Modifier, strength: Float = 1f
 
 /** A book standing up: its cover, with light along the spine. Without a cover it says what it is. */
 @Composable
-fun BookCover(info: BookInfo, cover: String?, modifier: Modifier = Modifier, shape: Shape = BookShape, lift: Dp = 0.dp, spine: Boolean = true) = Box(
+fun BookCover(info: BookInfo, /** An address or a SiteCover. */ cover: Any?, modifier: Modifier = Modifier, shape: Shape = BookShape, lift: Dp = 0.dp, spine: Boolean = true) = Box(
     modifier.aspectRatio(BOOK_RATIO).then(if (lift > 0.dp) Modifier.shadow(lift, shape, ambientColor = Color.Black, spotColor = Color.Black) else Modifier).clip(shape).background(blank(info.title)),
 ) {
     var there by remember(cover) { mutableStateOf(false) }

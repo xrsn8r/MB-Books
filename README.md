@@ -46,8 +46,17 @@ Mihon extensions are small Android apps made by others. Unlike addons, they can'
 
 - Extensions have to be made for version 1.6 of Mihon's extension library, the one Mihon itself uses now. Others are listed, but can't be added.
 - If an extension can't start, its page in the list says what it's missing. **Copy details** gives you the whole report, without your repositories in it.
-- When a site wants to check that you're human, **Open the site** shows it inside the app. Do the check there and go back.
+- When a site wants to check that you're human, FlareSolverr on your server can pass it (see below). Otherwise the site opens in the app by itself, and closes again once it lets you in.
 - Extensions, their repositories and their settings stay on each device. Which site you read a manga on, and which chapters you've read, are synced and backed up.
+
+### Through your server
+
+With **Through your server** on (**Settings → Addons → Manga extensions**), everything extensions load goes through your own [MaterialBox server](https://github.com/xrsn8r/MaterialBox/tree/main/server) (1.22.0 or later): searches, covers, pages, and the sites themselves when they open in the app. Your internet provider sees a connection to your server, and not which sites you visit. It needs **Sync**, and is off until you turn it on, on each device.
+
+- If the server can't be reached, nothing loads. It never goes back to the direct way by itself.
+- It covers what extensions do in this app. Your browser, other apps, addons and downloads through TorBox go their usual way.
+- The sites, and whoever hosts your server, see your server's address instead of yours. Some sites don't let servers in.
+- Your server can also run [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr), which passes many "I am human" checks for you. [How to turn it on](https://github.com/xrsn8r/MaterialBox/blob/main/server/README.md#human-checks-for-mb-books). A pass only counts for the address that earned it, so it's only used while **Through your server** is on.
 
 The interface that extensions expect comes from Mihon, under the Apache License 2.0; see [mihon/README.md](mihon/README.md).
 

@@ -1,5 +1,9 @@
 package app.materialbox.books
 
+import kotlinx.coroutines.runBlocking
+import app.materialbox.books.manga.SiteCover
+import app.materialbox.books.manga.Passes
+import app.materialbox.books.manga.Through
 import kotlinx.coroutines.flow.first
 import app.materialbox.common.attempt
 import app.materialbox.books.data.PhoneLocker
@@ -73,7 +77,7 @@ open class BooksApp : Application(), SingletonImageLoader.Factory {
         // Up to 0.4.0, pictures without a cover were kept here.
         thread { File(cacheDir, "coil3_disk_cache").deleteRecursively() }
         val http = container.coverHttp
-        return ImageLoader.Builder(context).components { add(OkHttpNetworkFetcherFactory({ http })) }
+        return ImageLoader.Builder(context).components { add(OkHttpNetworkFetcherFactory({ http })); add(SiteCover.Keys()); add(SiteCover.Fetching()) }
             .diskCache { DiskCache.Builder().directory(File(cacheDir, "covers").toOkioPath()).maxSizeBytes(150L * 1024 * 1024).build() }.build()
     }
 }
@@ -81,7 +85,7 @@ open class BooksApp : Application(), SingletonImageLoader.Factory {
 /** Everything that lives as long as the app does. */
 class AppContainer(app: Application, val details: Details? = null, torBoxBase: String = "https://api.torbox.app/v1/api", aiBase: String = "https://openrouter.ai/api/v1", wikidata: String = "https://query.wikidata.org", works: Works? = null, aniList: (AppContainer.() -> AniList)? = null, extensionFiles: ExtensionFiles? = null) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).build()
+    val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).apply { Through.system?.let(::proxySelector) }.build()
     val coverHttp by lazy { http.newBuilder().addInterceptor(Covers()).build() }
     private val dir: File = app.filesDir
     private val app: Context = app
@@ -93,7 +97,9 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     val series = SeriesShelf(dir, SeriesFinder(http, find, wikidata), library, scope)
     val works = works ?: Works(http)
     val reads = Reads(dir, this.works, library, scope)
-    val extensions = Extensions(app, dir, http, extensionFiles ?: PhoneExtensions(app)).also { Extensions.prepare(app, NetworkHelper(app)) }
+    val through: Through = Through(http, { (prefs.value.value ?: runBlocking { prefs.get() }).throughServer }, { sync.signIn }).also { it.guard() }
+    val passes = Passes(dir, http, scope, through, { sync.signIn })
+    val extensions = Extensions(app, dir, through.wrap(http), extensionFiles ?: PhoneExtensions(app), through::ready).also { Extensions.prepare(app, NetworkHelper(app, checks = passes, way = through::wrap)) }
     val chapters = Chapters(dir, app.cacheDir, extensions, reads)
     val aniList = aniList?.invoke(this) ?: AniList(dir, this.works, reads, library, scope, PhoneLocker("anilist"))
     private val router = OpenRouter(http, aiBase)
@@ -105,7 +111,7 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     internal val readParts = SyncedReads(reads)
     internal val declinedParts = SyncedDeclined(picks)
     internal val bookParts = SyncedBooks(library) { gone -> for (id in gone) listOf(true, false).forEach { fetching.forget(fetching.key(id, it)) } }
-    val sync = BooksSync(http, File(dir, "account.json"), scope, "MB Books on ${android.os.Build.MODEL}", listOf(bookParts, readParts, addonParts, declinedParts, settingParts))
+    val sync: BooksSync = BooksSync(http, File(dir, "account.json"), scope, "MB Books on ${android.os.Build.MODEL}", listOf(bookParts, readParts, addonParts, declinedParts, settingParts))
     val keySync = KeySync(http, File(dir, "sync.json"), prefs, scope, { sync.signIn }, { sync.signOut() })
     val listening = Listening(app, library, scope) { it.speed ?: prefs.value.value?.speed ?: 1f }
     val updates by lazy { Updates(app, http, scope) }
@@ -113,7 +119,7 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     init {
         scope.launch { prefs.get(); prefs.value.collect { p -> if (p != null) { find.key = p.googleKey; find.order = p.sources } } }
         scope.launch {
-            prefs.get(); library.load(); addons.load(); picks.load(); reads.load(); extensions.load(); chapters.load()
+            prefs.get(); library.load(); addons.load(); picks.load(); reads.load(); extensions.load(); chapters.load(); passes.load()
             withContext(Dispatchers.IO) { BooksSync.takeOver(File(dir, "sync.json"), File(dir, "account.json")) }
             sync.start(merge(library.books, reads.kept, addons.state, addons.changes, picks.kept.map { it?.declined }, prefs.value), prefs.damaged || library.damaged || addons.damaged || picks.damaged || reads.damaged)
             keySync.start(sync.state.map { it.signedIn }); sync.request()
@@ -121,6 +127,9 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
             series.start(); reads.start(); this@AppContainer.aniList.start()
         }
     }
+
+    /** Turns the way through the server on or off. It has to work before it's on. */
+    suspend fun throughServer(on: Boolean) { if (on) { sync.signIn ?: throw IOException("Turn on Sync in Settings first"); through.test() }; prefs.update { it.copy(throughServer = on) }; passes.forgetAll(); through.changed() }
 
     /** Books opened from another app. */
     val opened = MutableSharedFlow<Uri>(extraBufferCapacity = 4, replay = 0)

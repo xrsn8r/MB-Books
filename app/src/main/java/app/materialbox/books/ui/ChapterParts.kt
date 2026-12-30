@@ -1,5 +1,7 @@
 package app.materialbox.books.ui
 
+import eu.kanade.tachiyomi.source.online.HttpSource
+import app.materialbox.books.manga.SiteCover
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,6 +72,9 @@ internal fun rememberChapters(w: Work, f: Followed?, shown: Boolean): ChaptersTh
         if (f != null && l != null) attempt { app.chapters.refresh(f, t.tries > 0) }.onFailure { t.problem = it } else attempt { app.chapters.search(w) }.onSuccess { t.search = it }.onFailure { t.problem = it }
         t.busy = false
     }
+    // The site opens by itself, and once it's closed this page asks again.
+    val go = LocalGo.current; val wants = (t.problem as? ChallengeException)?.page ?: t.search?.takeIf { it.found.isEmpty() }?.checks()?.values?.firstOrNull()
+    LaunchedEffect(wants) { if (wants != null && app.passes.opens(wants)) go.check(wants) }
     return t
 }
 
@@ -81,9 +86,10 @@ internal fun LazyListScope.chapters(t: ChaptersThere, accent: Color, go: Go) {
             if (t.nobody) Nothing("No extensions yet", "Chapters come from sites that Mihon extensions know.", Modifier.padding(top = 30.dp)) { PillButton("Add extensions", Plus, bright = true, onClick = go.extensions) }
             else if (t.busy) Box(Modifier.fillMaxWidth().padding(50.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = ink) }
             else if (t.problem != null) Trouble("Can't look for it right now", t.problem!!, t, go)
-            else if (t.search != null) { if (found.isEmpty()) Nothing("None of your extensions have it", t.search!!.problems.entries.joinToString("\n") { "${it.key}: ${it.value.message}" }.ifEmpty { "It may have another name there." }, Modifier.padding(top = 30.dp)) { t.search!!.site()?.let { s -> PillButton("Open the site", null, bright = true) { go.site(s) } }; PillButton("Search by another name", null) { t.switching = true } } else Text("Where do you want to read it?", Modifier.padding(24.dp, 12.dp, 24.dp, 6.dp), style = MaterialTheme.typography.titleMedium, color = ink) }
+            else if (t.search != null) { if (found.isEmpty()) Nothing("None of your extensions have it", t.search!!.problems.entries.joinToString("\n") { "${it.key}: ${it.value.message}" }.ifEmpty { "It may have another name there." }, Modifier.padding(top = 30.dp)) { t.search!!.checks().values.firstOrNull()?.let { s -> PillButton("Open the site", null, bright = true) { go.check(s) } }; PillButton("Search by another name", null) { t.switching = true } } else Text("Where do you want to read it?", Modifier.padding(24.dp, 12.dp, 24.dp, 6.dp), style = MaterialTheme.typography.titleMedium, color = ink) }
         }
         items(found.take(20)) { c -> Found(c) { t.link(c) } }
+        if (found.isNotEmpty()) t.search!!.checks().forEach { (site, page) -> item(key = "check $site") { Line(site, "Wants to check that you're human", Modifier.padding(horizontal = 6.dp), { go.check(page) }) } }
         if (found.isNotEmpty()) item(key = "other name") { Line("Search by another name", null, Modifier.padding(horizontal = 6.dp), { t.switching = true }) }
         return
     }
@@ -99,10 +105,10 @@ internal fun LazyListScope.chapters(t: ChaptersThere, accent: Color, go: Go) {
     val here = app.materialbox.books.manga.Chapters.current(l, t.all)?.key
     items(if (t.newest) t.all.asReversed() else t.all, key = { "chapter ${it.key}" }) { c -> ChapterRow(c, c.key in l.read, if (c.key == l.at && l.page > 0) l.page + 1 else null, c.key == here, accent, { go.chapter(t.followed!!.work.id, c.key) }) { t.chosen = c } }
 }
-private fun Search.site() = problems.values.firstNotNullOfOrNull { (it as? ChallengeException)?.page }
+private fun Search.checks() = problems.mapNotNull { (site, e) -> (e as? ChallengeException)?.let { site to it.page } }.toMap()
 
 @Composable
-private fun Trouble(title: String, e: Throwable, t: ChaptersThere, go: Go) = Nothing(title, e.message.orEmpty(), Modifier.padding(top = 30.dp)) { (e as? ChallengeException)?.let { PillButton("Open the site", null, bright = true) { go.site(it.page) } }; PillButton("Try again", null, bright = e !is ChallengeException) { t.again() } }
+private fun Trouble(title: String, e: Throwable, t: ChaptersThere, go: Go) = Nothing(title, e.message.orEmpty(), Modifier.padding(top = 30.dp)) { (e as? ChallengeException)?.let { PillButton("Open the site", null, bright = true) { go.check(it.page) } }; PillButton("Try again", null, bright = e !is ChallengeException) { t.again() } }
 
 @Composable
 private fun ChapterRow(c: Chapter, read: Boolean, page: Int?, here: Boolean, accent: Color, onOpen: () -> Unit, onMore: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 24.dp, end = 14.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -115,7 +121,8 @@ private fun ChapterRow(c: Chapter, read: Boolean, page: Int?, here: Boolean, acc
 
 @Composable
 private fun Found(c: Candidate, onClick: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Read it here", onClick = onClick).padding(24.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
-    BookCover(BookInfo(c.manga.title, null, cover = c.manga.thumbnail_url), c.manga.thumbnail_url, Modifier.width(50.dp), RoundedCornerShape(8.dp), spine = false); Spacer(Modifier.width(16.dp))
+    val cover = remember(c) { val s = c.source as? HttpSource; c.manga.thumbnail_url?.let { url -> if (s == null) null else SiteCover(s, url) } }
+    BookCover(BookInfo(c.manga.title, null), cover, Modifier.width(50.dp), RoundedCornerShape(8.dp), spine = false); Spacer(Modifier.width(16.dp))
     Column(Modifier.weight(1f)) {
         Text(c.manga.title, style = MaterialTheme.typography.titleMedium, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(listOfNotNull(c.source.name, language(c.source.language)).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = quiet, maxLines = 1)
