@@ -45,6 +45,7 @@ Your OpenRouter key is shared with MaterialBox, and that one the server can read
 Mihon extensions are small Android apps made by others. Unlike addons, they can't be closed off: they run as a part of MB Books and can do what it can, so only add ones from people you trust. The app asks you before the first one from each repository. After that it checks that every extension and every update is signed by the same people, and never puts an older version over a newer one.
 
 - Extensions have to be made for version 1.6 of Mihon's extension library, the one Mihon itself uses now. Others are listed, but can't be added.
+- If an extension can't start, its page in the list says what it's missing. **Copy details** gives you the whole report, without your repositories in it.
 - When a site wants to check that you're human, **Open the site** shows it inside the app. Do the check there and go back.
 - Extensions, their repositories and their settings stay on each device. Which site you read a manga on, and which chapters you've read, are synced and backed up.
 

@@ -33,6 +33,8 @@ class Lighthouse : HttpSource(), ConfigurableSource {
     private val json: Json by injectLazy()
     private val engine: JavaScriptEngine by injectLazy()
 
+    init { Everything.check(this) }
+
     override fun headersBuilder() = super.headersBuilder().add("Referer", "$baseUrl/")
 
     override fun searchMangaRequest(page: Int, query: String, filters: FilterList): Request = GET("$baseUrl/find".toHttpUrl().newBuilder().addQueryParameter("q", query).build(), headers)

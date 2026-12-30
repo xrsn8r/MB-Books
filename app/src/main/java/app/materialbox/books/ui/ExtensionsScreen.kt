@@ -3,6 +3,10 @@ package app.materialbox.books.ui
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalConfiguration
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.material.icons.rounded.ContentCopy
+import app.materialbox.books.manga.NotWorking
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -160,6 +164,11 @@ private fun ExtensionSheet(e: Extension, onClose: () -> Unit) = GlassSheet(onClo
         if (open == null) Text(about(e), Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
         if (all == null) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally), color = ink)
         all?.exceptionOrNull()?.let { Text(it.message.orEmpty(), Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+        (all?.exceptionOrNull() as? NotWorking)?.let { x ->
+            Text(x.reason, Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
+            val copy = LocalContext.current.getSystemService(ClipboardManager::class.java)
+            PillButton("Copy details", Icons.Rounded.ContentCopy, Modifier.padding(18.dp, 8.dp)) { copy.setPrimaryClip(ClipData.newPlainText("Extension", x.report)) }
+        }
         if (one != null) {
             (one as? HttpSource)?.let { s -> Line("Open the site", "To sign in there, or when it wants to check that you're human", Modifier.padding(horizontal = 6.dp), { close(); go.site(s.baseUrl) }) }
             if (one is ConfigurableSource) SiteSettings(one)

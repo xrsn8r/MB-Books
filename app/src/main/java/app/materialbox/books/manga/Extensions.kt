@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.os.Build
 import app.materialbox.books.BuildConfig
 import app.materialbox.books.data.Store
 import app.materialbox.common.attempt
@@ -27,6 +28,9 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import mihon.data.dalvik.DelegateLastClassLoaderCompat
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import nl.adaptivity.xmlutil.XmlDeclMode
+import nl.adaptivity.xmlutil.core.XmlVersion
+import nl.adaptivity.xmlutil.serialization.XML
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import uy.kohesive.injekt.Injekt
@@ -39,6 +43,13 @@ class Inspected(val pkg: String, val code: Long, val lib: Double?, val key: Stri
 interface ExtensionFiles {
     fun inspect(apk: File): Inspected?
     fun open(apk: File, what: Inspected): List<Source>
+}
+
+/** An extension that can't even start, with what somebody who could fix that needs to know. */
+class NotWorking(e: Extension, cause: Throwable) : IOException("It can't start in this app", cause) {
+    /** The first thing that went wrong, in Android's words. */
+    val reason = generateSequence(cause) { it.cause }.last().let { "${it.javaClass.simpleName}: ${it.message.orEmpty().lineSequence().first()}" }.take(300)
+    val report = "MB Books ${BuildConfig.VERSION_NAME}, Android ${Build.VERSION.RELEASE}\n${e.name} ${e.version} (${e.pkg})\n\n${cause.stackTraceToString().take(12_000)}"
 }
 
 /** Mihon extensions you added. They run with everything this app may do, so each maker has to be trusted first. */
@@ -108,7 +119,7 @@ class Extensions(private val app: Context, dir: File, private val http: OkHttpCl
                 // The file could have been changed since.
                 if (said.key != e.key || e.key !in store.get().trusted) throw IOException("It isn't signed by who you trusted")
                 files.open(apk, said).ifEmpty { throw IOException("It has nothing to read") }
-            }.recoverCatching { throw if (it is IOException) it else IOException("It doesn't work in this app", it) }
+            }.recoverCatching { throw if (it is IOException) it else NotWorking(e, it) }
         }
     }.also { r -> r.exceptionOrNull()?.let { x -> wrong.value += e.pkg to x.message.orEmpty() } }
 
@@ -129,6 +140,8 @@ class Extensions(private val app: Context, dir: File, private val http: OkHttpCl
             val engine = JavaScriptEngine(app); val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
             Injekt.addFactory<Application> { app }; Injekt.addFactory<Context> { app }; Injekt.addFactory { network }; Injekt.addFactory { engine }
             Injekt.addFactory<Json> { json }; Injekt.addFactory<ProtoBuf> { ProtoBuf }
+            val xml by lazy { XML.v1 { policy { ignoreUnknownChildren(); autoPolymorphic = true }; xmlDeclMode = XmlDeclMode.Charset; xmlVersion = XmlVersion.XML10; setIndent(2) } }
+            Injekt.addFactory<XML> { xml }
         }
     }
 }

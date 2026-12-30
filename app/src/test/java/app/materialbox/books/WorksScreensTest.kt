@@ -25,6 +25,7 @@ import app.materialbox.books.details.Print
 import app.materialbox.testext.Lighthouse
 import app.materialbox.books.details.Work
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -111,7 +112,8 @@ class WorksScreensTest : Pages() {
     private fun closeSheet() { compose.runOnIdle { org.robolectric.shadows.ShadowDialog.getLatestDialog().onBackPressed() }; until("the sheet closes") { compose.onAllNodes(androidx.compose.ui.test.isDialog()).fetchSemanticsNodes().isEmpty() }; settle(10) }
 
     @Test fun chaptersFromAnExtension() {
-        val home = "http://127.0.0.1:${site.address.port}"; app.getSharedPreferences("source_${Lighthouse().id}", 0).edit().putString("address", home).commit()
+        // Extensions only start in an app that's ready for them.
+        assertNotNull(container); val home = "http://127.0.0.1:${site.address.port}"; app.getSharedPreferences("source_${Lighthouse().id}", 0).edit().putString("address", home).commit()
         fill(); run { container.reads.add(container.works.front(Print.MANGA).first[0]) }; show(); tap("Manga and light novels"); until("mine") { there("Want to read") }; press("Lantern Street"); press("Chapters"); until("nobody") { there("No extensions yet") }; shot("chapters-none"); press("Add extensions")
         compose.onNode(hasSetTextAction()).performTextInput("$home/index.min.json"); press("Add"); until("list") { there("Moonreader") }; assertFalse("Hidden at first", there("Late Night")); compose.onNodeWithText("Made for another version of Mihon").assertExists(); shot("extensions-list", true)
         compose.onAllNodesWithText("Add")[1].performClick(); until("asks") { there("Do you trust Harbour extensions?") }; shot("extensions-trust", true); assertTrue(container.extensions.state.value!!.installed.isEmpty()); press("Trust and add"); until("added") { compose.onAllNodesWithContentDescription("Added").fetchSemanticsNodes().isNotEmpty() }
