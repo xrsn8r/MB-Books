@@ -6,3 +6,5 @@ print("Survived random taps")
 # They may have opened something of Android's as well.
 def clear(): adb("shell", "cmd", "statusbar", "collapse"); adb("shell", "am", "force-stop", "com.android.settings"); adb("shell", "input", "keyevent", "HOME"); time.sleep(1)
 clear(); adb("shell", "am", "force-stop", APP); adb("shell", "am", "start", "-n", f"{APP}/.MainActivity"); time.sleep(4)
+# The taps can leave Android's own panels open over the app.
+adb("shell", "cmd", "statusbar", "collapse")
