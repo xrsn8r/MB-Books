@@ -91,7 +91,7 @@ if not reached or set(reached) != {"127.0.0.1:8099"}: sys.exit(f"::error::That w
 back(); print("Loads through the server, which passes the site's check")
 # The site doesn't want that pass, so its own page opens, by way of the server too, and closes once it lets the phone in.
 before = len(reached); guard = "page"; tap("More"); x, y = find("Look for new chapters"); adb("shell", "input", "tap", str(x), str(y))
-find("This closes by itself once the site lets you in", 20); time.sleep(1); shot("check")
+find("This closes by itself once the site lets you in", 20); time.sleep(1); shot("check"); let_in = True
 for _ in range(20):
     if any(n.get("text") == "Chapters" for n in nodes()): break
     time.sleep(1)
