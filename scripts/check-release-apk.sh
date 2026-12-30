@@ -27,7 +27,7 @@ done
 if grep -qE "^C .*com\.dokar\.quickjs\.QuickJs$" <<< "$DEX"; then echo "class kept: QuickJs"
 else echo "::error::R8 removed or renamed the addon engine"; status=1; fi
 # Mihon extensions are compiled against these, by name.
-for cls in eu.kanade.tachiyomi.source.online.HttpSource eu.kanade.tachiyomi.source.model.SChapter eu.kanade.tachiyomi.network.NetworkHelper eu.kanade.tachiyomi.network.JavaScriptEngine app.cash.quickjs.QuickJs uy.kohesive.injekt.InjektKt rx.Observable okhttp3.OkHttpClient org.jsoup.nodes.Document kotlinx.serialization.json.Json kotlin.text.StringsKt androidx.preference.ListPreference; do
+for cls in eu.kanade.tachiyomi.source.online.HttpSource eu.kanade.tachiyomi.source.model.SChapter eu.kanade.tachiyomi.network.NetworkHelper eu.kanade.tachiyomi.network.JavaScriptEngine app.cash.quickjs.QuickJs app.cash.quickjs.QuickJsException uy.kohesive.injekt.InjektKt rx.Observable okhttp3.OkHttpClient org.jsoup.nodes.Document kotlinx.serialization.json.Json kotlin.text.StringsKt androidx.preference.ListPreference nl.adaptivity.xmlutil.serialization.XML kotlinx.datetime.LocalDate okhttp3.zstd.Zstd; do
   if grep -qE "^C .*[[:space:]]${cls//./\\.}$" <<< "$DEX"; then echo "extensions can use: $cls"
   else echo "::error::R8 removed or renamed $cls; Mihon extensions would fail"; status=1; fi
 done

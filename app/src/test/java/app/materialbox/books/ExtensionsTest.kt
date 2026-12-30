@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class ExtensionsTest {
-    private val key = "ab".repeat(32); private var code = 3; private var signed = key; private var pkg = "x.light"; private var lib = 1.6; private var opened = 0
+    private val key = "ab".repeat(32); private var code = 3; private var signed = key; private var pkg = "x.light"; private var lib = 1.6; private var opened = 0; private var broken: Throwable? = null
     private fun item(p: String, name: String, version: String = "1.6.$code", nsfw: Int = 0) = """{"name":"Tachiyomi: $name","pkg":"$p","apk":"$p.apk","lang":"en","code":$code,"version":"$version","nsfw":$nsfw,"sources":[{"id":"1","lang":"en","name":"$name","baseUrl":"https://a.example"}]}"""
     private fun packed(): ByteArray {
         fun part(n: Int, b: ByteArray): ByteArray { val o = ByteArrayOutputStream(); fun v(x: Int) { var i = x; while (i > 127) { o.write((i and 127) or 128); i = i shr 7 }; o.write(i) }; v((n shl 3) or 2); v(b.size); o.write(b); return o.toByteArray() }
@@ -56,8 +56,10 @@ class ExtensionsTest {
         }; start()
     }
     private val home = "http://127.0.0.1:${server.address.port}"; private val dir = Files.createTempDirectory("ext").toFile()
-    private val files = object : ExtensionFiles { override fun inspect(apk: File) = if (apk.exists()) Inspected(pkg, code.toLong(), lib, signed, listOf(".A")) else null; override fun open(apk: File, what: Inspected) = listOf(Lighthouse()).also { opened++ } }
+    private val files = object : ExtensionFiles { override fun inspect(apk: File) = if (apk.exists()) Inspected(pkg, code.toLong(), lib, signed, listOf(".A")) else null; override fun open(apk: File, what: Inspected) = listOf(broken?.let { throw it } ?: Lighthouse()).also { opened++ } }
     private fun fresh() = Extensions(RuntimeEnvironment.getApplication(), dir, OkHttpClient(), files); private val all = fresh()
+    /** The app does this as it starts. */
+    @org.junit.Before fun start() = RuntimeEnvironment.getApplication().let { Extensions.prepare(it, eu.kanade.tachiyomi.network.NetworkHelper(it)) }
     @After fun stop() { server.stop(0); dir.deleteRecursively() }
     private suspend fun wrong(work: suspend () -> Unit): String { try { work() } catch (e: Exception) { return e.message.orEmpty() }; fail("It went well"); throw AssertionError() }
 
@@ -76,6 +78,13 @@ class ExtensionsTest {
         assertEquals("Lighthouse", all.install(e).single().name); val f = File(dir, "extensions/x.light.apk"); assertTrue(f.exists()); assertFalse("Android wants it that way", f.canWrite() && System.getProperty("user.name") != "root")
         // Somebody swapped the file while the app was closed.
         val again = fresh(); signed = "cd".repeat(32); assertTrue(again.sources().isEmpty()); assertTrue("who you trusted" in again.problems.value["x.light"]!!); signed = key; assertEquals(1, fresh().sources().size)
+    }
+
+    @Test fun oneThatCannotStartSaysWhy() = runBlocking {
+        val e = all.browse("$home/old/index.min.json").second.last(); all.trust(e.key); all.install(e)
+        broken = ExceptionInInitializerError(NoClassDefFoundError("Lx/y/Missing;")); val again = fresh(); assertTrue("The others go on", again.sources().isEmpty()); assertTrue("can't start" in again.problems.value["x.light"]!!)
+        val x = again.sources(e).exceptionOrNull() as app.materialbox.books.manga.NotWorking
+        assertEquals("NoClassDefFoundError: Lx/y/Missing;", x.reason); assertTrue("Lighthouse 1.6.3 (x.light)" in x.report); assertFalse("Your repositories stay out of it", home in x.report)
     }
 
     @Test fun updatesSwitchesAndRemoves() = runBlocking {

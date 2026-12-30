@@ -53,7 +53,6 @@ import rx.Observable
 import rx.Subscriber
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import uy.kohesive.injekt.api.fullType
 
 /** Does what extensions do to the app's libraries: replaces their functions, and uses each of them. Anything missing or locked stops it from starting. */
 @OptIn(ExperimentalSerializationApi::class)
@@ -128,7 +127,7 @@ internal object Everything {
             same("compiled", 9, js.execute(js.compile("4 + 5", "x.js"))); same("problems", true, try { js.evaluate("throw new Error('no')"); false } catch (e: QuickJsException) { true })
         }
         // Settings
-        source.sourcePreferences().edit().putString("seen", "yes").commit(); same("settings", "yes", source.getSourcePreferences().getString("seen", null)); val context: Context = Injekt.get(fullType<Context>().type)
+        source.sourcePreferences().edit().putString("seen", "yes").commit(); same("settings", "yes", source.getSourcePreferences().getString("seen", null)); val context: Context = Injekt.get()
         same("own settings", true, object : EditTextPreference(context) { override fun getPersistedString(defaultReturnValue: String?) = "own"; override fun callChangeListener(newValue: Any?) = true; override fun getSummary(): CharSequence = "own" }.callChangeListener("x"))
     }
 }
