@@ -1,14 +1,15 @@
 # MB Books
 
-A reader and audiobook player for Android, in one app and in one place in the book. It belongs with [MaterialBox](https://github.com/xrsn8r/MaterialBox) and [MB Music](https://github.com/xrsn8r/MaterialBox-Music).
+A reader for books, manga and light novels, and an audiobook player, for Android, in one app and in one place in the book. It belongs with [MaterialBox](https://github.com/xrsn8r/MaterialBox) and [MB Music](https://github.com/xrsn8r/MaterialBox-Music).
 
 ![Home, a book, reading, listening, the library and search, with made-up books](docs/screens.webp)
 
 - **Read:** EPUB books with real pages. Turn them with a tap or a swipe, or scroll instead. Pages can be black, grey, like paper or in the colour of the cover, with the text size and line spacing you like. Hold a word to choose text, then highlight, copy or share it.
 - **Listen:** audiobooks with chapters, the speed you like for each book, and a sleep timer that can wait for the end of the chapter. It plays on with the screen off, and headphones start it again.
 - **Android Auto:** go on with a book where you stopped, choose another or jump to a chapter, also by voice. The skip buttons on the steering wheel move 30 seconds. It needs [one setting](#android-auto) first.
+- **Manga and light novels:** a page of their own, apart from your other books. Follow a series, see its volumes and go on with the next one. Manga opens from CBZ files: right to left, left to right or as one long strip, remembered for each series, with zoom, and two pages side by side when you turn the phone. Details come from [AniList](https://anilist.co) and [RanobeDB](https://ranobedb.org), whose data is under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/).
 - **Both together:** with the text and the audiobook of the same book, **Listen from here** and **Read here** take you to the same chapter, at roughly the same spot.
-- **Your own files:** add EPUB files and audiobooks (M4B, MP3 and others, also in a ZIP) from your phone, or open an EPUB from another app.
+- **Your own files:** add EPUB and CBZ files and audiobooks (M4B, MP3 and others, also in a ZIP) from your phone, or open an EPUB from another app.
 - **Addons:** paste a repository link under **Settings → Addons**. Addons in the [Cinder format](https://github.com/TrexxyMon/Cinder-Extensions) can look for copies of a book. The app comes with none. One that works with OPDS connects it to your own book server. They run closed off from your phone, your files and the other addons, so a few that need Cinder's own browser don't work. Addons are made by others, and what they find is up to them: only get books you have the right to.
 - **TorBox:** some addons find links that need [TorBox](https://torbox.app). Sign in once, under **Settings → Addons** or in Settings, and all of them can use it.
 - **Series:** the page of a book shows which series it's in, with all of its books in order and how far you are. The library has a **Series** tab, and when you finish a book, the next one is offered: on the last page, in the player and on Home. Series are looked up on [Wikidata](https://www.wikidata.org) and Open Library, or read from titles. If one is missing or wrong, fill it in under **Series** in the menu of the book.
@@ -17,10 +18,10 @@ A reader and audiobook player for Android, in one app and in one place in the bo
 - **Backup:** the same in one file, under **Settings → Backup**. Keys only go in when you ask for it, sign-ins never.
 - **Languages:** hide copies in languages you don't read, and choose the only ones audiobooks may be in, under **Settings → Languages**. Many addons don't say what a copy is in; those stay, below the ones that do, unless you hide them too.
 - **Recommendations:** with your own [OpenRouter](https://openrouter.ai) key, an AI model you choose suggests books on Home, each with a reason. Swipe to one, then add it to **Want to read** or turn it down. **Ask for a book** takes a wish in your own words. Only books that Google Books or Open Library know are shown. Each request sends the titles and authors in your library, the ones you turned down and what you write about your taste to OpenRouter and the model's maker. Nothing is sent without a key and a model.
-- **Book details** come from Google Books (with your own free API key), Apple's audiobooks and [Open Library](https://openlibrary.org). Drag them into the order you trust. They, and Wikidata for series, get the titles and authors you search for and the ones in your library, nothing else.
+- **Book details** come from Google Books (with your own free API key), Apple's audiobooks and [Open Library](https://openlibrary.org). Drag them into the order you trust. They, and Wikidata for series, AniList and RanobeDB for manga and light novels, get the titles and authors you search for and the ones in your library, nothing else.
 - **Living cover:** every page takes its light from the cover of the book you're in.
 
-What it can't do yet: open PDF or Kindle files, or play an audiobook before it's downloaded.
+What it can't do yet: open PDF, Kindle or CBR files, read manga chapter by chapter from addons made only for manga, or play an audiobook before it's downloaded.
 
 ## Install
 

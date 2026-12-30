@@ -4,7 +4,7 @@
 
 - **One bright thing.** The main action is a white pill (dark in the light theme). Everything else is glass or plain text. The accent, taken from the cover, is only for small words: the chapter, the time left.
 - **Covers are books.** Upright, square at the spine and rounded at the other side, with a soft shadow. Never cropped to a square.
-- **One bar.** The dock holds what's playing, the search field and the four pages in one piece. It isn't there while you read, or among the addons.
+- **One bar.** The dock holds what's playing, the search field and the five pages in one piece. It isn't there while you read, or among the addons.
 - **Pages first.** Reading shows only the text, the chapter and how far you are. A tap in the middle brings the controls, a tap at the side turns the page, also in the margins.
 - **Type.** The app speaks in MB Round. Books are set in Literata, with indented paragraphs rather than gaps, and the chapter's heading in the cover's colour.
 - **Swipes, not arrows.** Books, pages and the player move with your finger.
@@ -16,3 +16,5 @@
 - **A series says what's next, once.** At the last page, at the end of the audiobook and on Home, one button gets, opens or plays the next book. Books that aren't out aren't offered, and numbers like 2.5 only when nothing else is left. What you fill in yourself is never changed by a lookup. A series keeps its numbers from Wikidata, then Open Library, then titles (`Series.kt`).
 - **An addon's settings are never guessed at.** A note is shown as a note, and a kind the app doesn't know says so. Only real fields get a field.
 - **In the car, a tap plays.** Android Auto gets three tabs (`CarBooks.kt`): the books you're in, all of them, and the chapters of the current one. Buttons for the next song skip 30 seconds instead, because the next file of a book can be hours away. The app's own buttons are session commands, or a car wouldn't show them.
+- **Manga and light novels live next door.** They have their own page, and don't show up on Home or in the Library. A series is one entry with one button, for the volume you're at; its volumes are ordinary books underneath (`Reads.kt`), so downloads, sync and backups need nothing new.
+- **Manga is black around the page.** No theme, no paper. Pages turn the way the series is drawn, the slider runs the same way, and a large page moves under your finger instead of turning. Side by side, the cover stands alone, and so does a picture that is two pages already.

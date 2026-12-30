@@ -104,7 +104,7 @@ class Picks(dir: File, private val router: OpenRouter, private val details: Deta
         val basis = (books.map { it.id to it.shelf }.toSet() to likes).hashCode()
         val known = books.map { it.id }.toSet() + declined.map { bookKey(it.substringBeforeLast(" by "), it.substringAfterLast(" by ", "").ifEmpty { null }) }
     }
-    private suspend fun taste() = Taste(library.load(), prefs.get().likes.trim(), store.get().declined)
+    private suspend fun taste() = Taste(library.load().filter { it.info.code == null }, prefs.get().likes.trim(), store.get().declined)
 
     private suspend fun suggest(taste: Taste, user: String): List<Pick> {
         val p = prefs.get()

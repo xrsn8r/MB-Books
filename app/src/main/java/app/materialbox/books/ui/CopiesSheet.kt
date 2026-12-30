@@ -1,5 +1,11 @@
 package app.materialbox.books.ui
 
+import app.materialbox.books.details.workId
+import app.materialbox.books.details.volume
+import app.materialbox.books.details.print
+import app.materialbox.books.details.numberText
+import app.materialbox.books.details.Work
+import app.materialbox.books.details.Print
 import app.materialbox.common.attempt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -64,35 +70,39 @@ fun CopiesSheet(info: BookInfo, audio: Boolean, onClose: () -> Unit) = GlassShee
     val shelf by app.addons.state.collectAsLive(); val prefs by app.prefs.value.collectAsLive(); val languages = prefs?.languages ?: Languages()
     var every by rememberSaveable { mutableStateOf(false) }
     var listen by rememberSaveable { mutableStateOf(audio) }
+    val print = info.print; val works by app.reads.kept.collectAsLive(); val work = if (print == null) null else works?.works?.firstOrNull { it.work.id == info.workId }?.work ?: Work(info.workId!!, print, info.title.substringBeforeLast(Work.VOL), author = info.author); val number = info.volume ?: 1.0
     val on = shelf?.books.orEmpty().filter { it.on && if (listen) it.addon.audio else it.addon.books }
     val found = remember(listen) { mutableStateListOf<Copy>() }; val problems = remember(listen) { mutableStateListOf<String>() }
     var left by remember(listen) { mutableIntStateOf(-1) }
     LaunchedEffect(listen, on.map { it.addon.id }) {
         found.clear(); problems.clear(); left = on.size
-        if (on.isNotEmpty()) app.addons.search(listOfNotNull(info.title, info.author).joinToString(" "), listen).collect { (from, answer) ->
-            left--; answer.onSuccess { found += it.filter { c -> c.audio == listen } }.onFailure { problems += "${from.addon.name}: ${it.message ?: "no answer"}" }
+        // Once for the whole series, as volumes are written in many ways, and once for this one.
+        val questions = if (work == null) listOf(listOfNotNull(info.title, info.author).joinToString(" ")) else listOf(work.title.substringBefore(':'), "${work.title.substringBefore(':')} volume ${numberText(number)}")
+        for ((i, q) in questions.withIndex()) if (on.isNotEmpty()) app.addons.search(q, listen).collect { (from, answer) ->
+            if (i == questions.lastIndex) left--; answer.onSuccess { found += it.filter { c -> c.audio == listen && found.none { h -> h.addon == c.addon && h.id == c.id } } }.onFailure { if (i == 0) problems += "${from.addon.name}: ${it.message ?: "no answer"}" }
         }
         left = 0
     }
     // Copies of something else are only noise.
     val order = on.withIndex().associate { (i, a) -> a.addon.id to i }
     val (fits, away) = found.partition { every || languages.shows(it) }
-    fun ranked(l: List<Copy>) = l.map { it to BestCopy.score(it, info.title, info.author) }.filter { (c, s) -> s > 0 || !BestCopy.opens(c) && s > -80 }.sortedWith(compareByDescending<Pair<Copy, Int>> { it.second }.thenBy { listen && languages.audioOnly.isNotEmpty() && it.first.languages.isEmpty() }.thenBy { order[it.first.addon] ?: 99 }).map { it.first }
+    fun opens(c: Copy) = if (print != null) BestCopy.opens(c, print) else BestCopy.opens(c)
+    fun ranked(l: List<Copy>) = l.map { it to (if (work != null) BestCopy.score(it, work, number) else BestCopy.score(it, info.title, info.author)) }.filter { (c, s) -> s > 0 || !opens(c) && s > (if (work != null) -50 else -80) }.sortedWith(compareByDescending<Pair<Copy, Int>> { it.second }.thenBy { listen && languages.audioOnly.isNotEmpty() && it.first.languages.isEmpty() }.thenBy { order[it.first.addon] ?: 99 }).map { it.first }
     val best = ranked(fits); val hidden = ranked(away).size
-    fun get(c: Copy) { app.scope.launch { app.fetching.get(app.library.add(info), c) }; close() }
-    SheetTitle("Get this book")
-    Pills(listOf(false to "Read", true to "Listen"), listen) { listen = it }
+    fun get(c: Copy) { app.scope.launch { if (work != null) app.reads.add(work); app.fetching.get(app.library.add(info), c) }; close() }
+    SheetTitle(if (work != null) "Get volume ${numberText(number)}" else "Get this book")
+    if (print != Print.MANGA) Pills(listOf(false to "Read", true to "Listen"), listen) { listen = it }
     Spacer(Modifier.height(14.dp))
     LazyColumn(Modifier.fillMaxWidth().heightIn(min = 380.dp)) {
         if (shelf != null && on.isEmpty()) item {
             Nothing(if (listen) "No audiobook addons yet" else "No book addons yet", "Addons find copies of books. You can also add files of your own in your library.", Modifier.padding(vertical = 40.dp)) { PillButton("Open addons", Icons.Rounded.Extension, bright = true) { close(); open.addons() } }
         }
-        val top = best.firstOrNull()?.takeIf(BestCopy::opens)
+        val top = best.firstOrNull()?.takeIf(::opens)
         if (top != null) item(key = "best") { BestCard(top) { get(top) } }
         val rest = best.filter { it !== top }
         if (rest.isNotEmpty()) item { SmallHeading("Other copies", Modifier.padding(top = 22.dp, bottom = 4.dp)) }
         items(rest) { c ->
-            val opens = BestCopy.opens(c)
+            val opens = opens(c)
             Line(c.title, (if (opens) listOf(c.format?.uppercase(), c.tongue(), c.size, c.author.takeIf { it != info.author }, c.addonName) else listOf(c.format?.uppercase(), c.size, "can't be opened here yet")).filterNotNull().joinToString(" · "), Modifier.padding(horizontal = 6.dp).alpha(if (opens) 1f else 0.5f), if (opens) ({ get(c) }) else null,
                 start = { Icon(if (listen) ListenIcon else Icons.Rounded.Description, null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.primary) }) { if (opens) Icon(Icons.Rounded.Download, "Download", tint = quiet) }
         }
@@ -119,25 +129,25 @@ private fun BestCard(c: Copy, onGet: () -> Unit) = Row(Modifier.padding(horizont
 @Composable
 fun VolumesSheet(info: BookInfo, f: Fetch, onClose: () -> Unit) = GlassSheet(onClose, full = true) { close ->
     val app = LocalAppContainer.current; val all = f.volumes; val prefs by app.prefs.value.collectAsLive()
-    var chosen by remember(all) { mutableStateOf(setOfNotNull(Volumes.wanted(all, info.title))) }
+    var chosen by remember(all) { mutableStateOf(setOfNotNull(if (info.code != null && !f.audio) all.firstOrNull { it.of == info.volume } else Volumes.wanted(all, info.title))) }
     var sorting by remember { mutableStateOf(false) }; var wrong by remember { mutableStateOf<String?>(null) }; val scope = rememberCoroutineScope()
     fun get(v: List<Volume>) { app.scope.launch { app.fetching.choose(app.fetching.key(f.book, f.audio), v) { t, a -> app.find.find(t, a) } }; close() }
-    SheetTitle("${all.size} books in this copy")
+    SheetTitle("${all.size} ${if (info.code != null) "volumes" else "books"} in this copy")
     Text("Only the ones you choose are downloaded.", Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
     LazyColumn(Modifier.weight(1f, false)) {
         items(all) { v ->
             val on = v in chosen; val change = { chosen = if (on) chosen - v else chosen + v }
-            Line(v.title, listOfNotNull(v.number?.let { "Book $it" }, size(v.bytes), if (v.files.size > 1) "${v.files.size} files" else null).joinToString(" · "), Modifier.padding(horizontal = 6.dp).semantics { selected = on }, change) {
+            Line(v.title, listOfNotNull(v.number?.let { if (info.code != null) "Volume $it" else "Book $it" }, size(v.bytes), if (v.files.size > 1) "${v.files.size} files" else null).joinToString(" · "), Modifier.padding(horizontal = 6.dp).semantics { selected = on }, change) {
                 Box(Modifier.size(30.dp).background(if (on) ink else veil, CircleShape), contentAlignment = Alignment.Center) { if (on) Icon(Icons.Rounded.Check, "Chosen", Modifier.size(19.dp), tint = paper) }
             }
         }
-        if (prefs?.aiKey != null && prefs?.aiModel != null) item { Line(if (sorting) "Sorting…" else "Sort with AI", wrong ?: "When these aren't the right books", Modifier.padding(horizontal = 6.dp), {
+        if (info.code == null && prefs?.aiKey != null && prefs?.aiModel != null) item { Line(if (sorting) "Sorting…" else "Sort with AI", wrong ?: "When these aren't the right books", Modifier.padding(horizontal = 6.dp), {
             if (!sorting) { sorting = true; wrong = null; scope.launch { attempt { app.fetching.sort(app.fetching.key(f.book, f.audio)) }.onFailure { wrong = (it as? java.io.IOException)?.message ?: "That didn't work. Try again." }; sorting = false } }
         }) }
         if (f.audio) item { Line("It's one audiobook", "Keep all of it together", Modifier.padding(horizontal = 6.dp), { get(listOf(Volume(info.title, null, all.flatMap { it.files }))) }) }
     }
     Row(Modifier.padding(18.dp, 14.dp, 18.dp, 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (chosen.isNotEmpty()) PillButton(if (chosen.size == 1) "Get 1 book" else "Get ${chosen.size} books", Icons.Rounded.Download, bright = true) { get(all.filter { it in chosen }) }
+        if (chosen.isNotEmpty()) PillButton(if (chosen.size == 1) "Get 1 ${if (info.code != null) "volume" else "book"}" else "Get ${chosen.size} ${if (info.code != null) "volumes" else "books"}", Icons.Rounded.Download, bright = true) { get(all.filter { it in chosen }) }
         PillButton(if (chosen.size == all.size) "Choose none" else "Choose all", null) { chosen = if (chosen.size == all.size) emptySet() else all.toSet() }
     }
 }

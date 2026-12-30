@@ -39,7 +39,7 @@ class SeriesShelf(dir: File, private val finder: SeriesFinder, private val libra
     /** Looks up the books that weren't yet, a few at a time. Stops at the first sign of trouble, and goes on another time. */
     suspend fun look() = turn.withLock {
         val asked = store.get().asked
-        val todo = library.load().filter { b -> b.series.open() && now() - (asked[b.id] ?: 0) > if (b.series == null) AGAIN else LATER }
+        val todo = library.load().filter { b -> b.info.code == null && b.series.open() && now() - (asked[b.id] ?: 0) > if (b.series == null) AGAIN else LATER }
         // Most are found at once. The others are asked for one by one, slowly, and nothing else waits for them.
         val rest = todo.chunked(20).flatMap { some -> val found = finder.find(some.map { it.info }); some.filter { b -> found[b.id]?.let { library.series(b.id, it); asked(b) } == null } }
         lists(); var more = false

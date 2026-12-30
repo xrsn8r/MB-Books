@@ -27,6 +27,7 @@ import app.materialbox.books.data.ThemeMode
 import app.materialbox.books.details.BookInfo
 import app.materialbox.books.details.Details
 import app.materialbox.books.details.Source
+import app.materialbox.books.details.Works
 import app.materialbox.books.player.Heard
 import app.materialbox.books.text.Epub
 import app.materialbox.books.ui.AppRoot
@@ -56,12 +57,15 @@ abstract class Pages {
         Bitmap.createBitmap(200, 296, Bitmap.Config.ARGB_8888).also { b -> Canvas(b).drawColor(android.graphics.Color.HSVToColor(floatArrayOf(n * 36f, 0.6f, 0.6f))) }.compress(Bitmap.CompressFormat.PNG, 90, o)
     }.toByteArray()
 
-    protected val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+    protected val server: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
         createContext("/") { x ->
             val at = x.requestURI.path
             fun addon(id: String, name: String, kinds: String) = """{"id":"$id","name":"$name","description":"Finds made-up books.","version":"1","contentTypes":[$kinds],"debridSupport":"${if (id == "both") "required" else "none"}","scriptUrl":"/$id.js"}"""
             val body: ByteArray = when {
                 at.startsWith("/b/id/") -> picture(at.removePrefix("/b/id/").substringBefore('-').toInt())
+                at == "/ani" -> Told.anilist(x.requestBody.readBytes().decodeToString(), home).toByteArray()
+                at.startsWith("/rn/") -> Told.ranobe(at.removePrefix("/rn/")).toByteArray()
+                at.startsWith("/rnp/") -> picture(at.removePrefix("/rnp/").substringBefore('.').toInt())
                 at == "/ai/key" -> "{}".toByteArray()
                 at == "/ai/models" -> """{"data":[{"id":"~m/small-latest","name":"Small Latest","pricing":{"prompt":"0.0000002","completion":"0.000001"},"supported_parameters":["structured_outputs","max_tokens"]},{"id":"~m/large-latest","name":"Large Latest","pricing":{"prompt":"0.000001","completion":"0.000006"}},{"id":"m/free:free","name":"Free one","pricing":{"prompt":"0","completion":"0"}}]}""".toByteArray()
                 at == "/ai/chat/completions" -> { asked += x.requestBody.readBytes().decodeToString(); """{"choices":[{"finish_reason":"stop","message":{"content":${kotlinx.serialization.json.JsonPrimitive(answer)}}}]}""".toByteArray() }
@@ -88,9 +92,9 @@ abstract class Pages {
     /** What the model says, and what it was sent. */
     protected val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
     @Volatile protected var answer = """Here: {"books":[{"title":"Winter Garden","author":"Ivy Lane","reason":"You finish quiet books by the sea, and this one keeps that stillness through a long winter."},{"title":"Moth and Moon","author":"Ivy Lane","reason":"It has the night-time wandering you liked in Night Ferry."},{"title":"Night Ferry","author":"Ivy Lane","reason":"Already yours."},{"title":"A Book That Isn't","author":"Nobody Real","reason":"Made up."}]}"""
-    protected val home = "http://127.0.0.1:${server.address.port}"
+    protected val home: String = "http://127.0.0.1:${server.address.port}"
     protected val app get() = RuntimeEnvironment.getApplication()
-    protected val container by lazy { AppContainer(app, Details(OkHttpClient(), home, home, home, home), torBoxBase = "$home/box", aiBase = "$home/ai", wikidata = home) }
+    protected val container by lazy { AppContainer(app, Details(OkHttpClient(), home, home, home, home), torBoxBase = "$home/box", aiBase = "$home/ai", wikidata = home, works = Works(OkHttpClient(), "$home/ani", "$home/rn", "$home/rnp")) }
     protected val ferry = "night ferry/lane"
 
     /** Its graphics have to be loaded on this thread first: from another one they stop everything. */

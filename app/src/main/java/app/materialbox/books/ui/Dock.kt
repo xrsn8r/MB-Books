@@ -87,7 +87,6 @@ class DockItem(val label: String, val icon: ImageVector, val selectedIcon: Image
 
 private val TopRow = 64.dp
 private val Tabs = 58.dp
-private const val HINT = "Titles and authors"
 /** Around the dock, at its sides and below it. */
 internal val DockMargin = 14.dp
 /** How much of the page the whole dock covers, without the system's own bar. */
@@ -116,7 +115,7 @@ internal fun Dock(
 
 /** The search field, with what's playing as a small cover at its end. */
 @Composable
-internal fun DockSearch(query: String, onQuery: (String) -> Unit, onDone: () -> Unit, playing: (@Composable () -> Unit)?) {
+internal fun DockSearch(query: String, onQuery: (String) -> Unit, onDone: () -> Unit, playing: (@Composable () -> Unit)?, hint: String) {
     val ink = LocalContentColor.current
     val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK) r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let(onQuery)
@@ -127,12 +126,12 @@ internal fun DockSearch(query: String, onQuery: (String) -> Unit, onDone: () -> 
     }.padding(start = 20.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Search, null, Modifier.size(24.dp))
         BasicTextField(
-            query, onQuery, Modifier.weight(1f).padding(start = 14.dp).semantics { contentDescription = HINT }, singleLine = true,
+            query, onQuery, Modifier.weight(1f).padding(start = 14.dp).semantics { contentDescription = hint }, singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = ink), cursorBrush = SolidColor(ink),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { onDone() }),
         ) { field ->
             Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
-                if (query.isEmpty()) Text(HINT, style = MaterialTheme.typography.bodyLarge, color = ink.copy(alpha = 0.66f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (query.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = ink.copy(alpha = 0.66f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 field()
             }
         }

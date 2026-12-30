@@ -32,7 +32,7 @@ import app.materialbox.books.data.ShelfKind
 @Composable
 fun LibraryScreen(room: Dp) {
     val app = LocalAppContainer.current; val go = LocalGo.current
-    val all by app.library.books.collectAsLive(); val books = all ?: return
+    val all by app.library.books.collectAsLive(); val books = remember(all) { all?.filter { it.info.code == null } } ?: return
     /** Empty for everything; "here" for what's on the phone, "series" for whole series. */
     var kind by rememberSaveable { mutableStateOf("") }
     val kept by app.series.kept.collectAsLive()

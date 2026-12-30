@@ -38,10 +38,10 @@ enum class Source(val title: String, val about: String) {
 @Serializable
 data class BookInfo(
     val title: String, val author: String?, val year: Int? = null, val about: String? = null, val cover: String? = null, /** An audiobook's square one. */ val square: String? = null,
-    val rating: Double? = null, val ratings: Int? = null, val rated: Source? = null, val pages: Int? = null, val genre: String? = null,
+    val rating: Double? = null, val ratings: Int? = null, val rated: Source? = null, val pages: Int? = null, val genre: String? = null, /** For a volume of a manga or light novel: "manga|al:30013|3". */ val code: String? = null,
 ) {
     /** The same book whichever source names it. */
-    val key: String get() = bookKey(title, author)
+    val key: String get() = code ?: bookKey(title, author)
 }
 
 /** Small words, subtitles, "(Unabridged)" and accents don't make another book. */

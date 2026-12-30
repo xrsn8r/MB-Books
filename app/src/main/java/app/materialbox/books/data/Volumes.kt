@@ -4,7 +4,7 @@ import app.materialbox.books.details.bookKey
 import app.materialbox.books.details.plain
 
 /** One book of a collection: [title] for the library, and [number] when the files say which one of a series it is. */
-data class Volume(val title: String, val number: Int?, val files: List<TorBox.RemoteFile>, val series: String? = null) { val bytes get() = files.sumOf { it.size } }
+data class Volume(val title: String, val number: Int?, val files: List<TorBox.RemoteFile>, val series: String? = null, /** Which volume of a manga or light novel it is. */ val of: Double? = null) { val bytes get() = files.sumOf { it.size } }
 
 /** Tells which files of a download are separate books, from their folders and names. When in doubt it's one book. */
 object Volumes {

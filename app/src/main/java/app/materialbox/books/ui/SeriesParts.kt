@@ -1,5 +1,6 @@
 package app.materialbox.books.ui
 
+import app.materialbox.books.data.Reads
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,8 +58,8 @@ fun InSeries.words() = if (number == null) "Part of $name" else "Book ${numberTe
 /** What comes after [b], as soon as that's known. */
 @Composable
 fun rememberNext(b: Book): NextBook? {
-    val app = LocalAppContainer.current; val books by app.library.books.collectAsLive(); val kept by app.series.kept.collectAsLive()
-    return remember(b.id, b.series, books, kept) { SeriesShelf.next(b, books.orEmpty(), kept) }
+    val app = LocalAppContainer.current; val books by app.library.books.collectAsLive(); val kept by app.series.kept.collectAsLive(); val works by app.reads.kept.collectAsLive()
+    return remember(b.id, b.series, books, kept, works) { if (b.info.code != null) Reads.next(b, works?.works.orEmpty(), books.orEmpty()) else SeriesShelf.next(b, books.orEmpty(), kept) }
 }
 
 /** A book of a series, as a row: what it is, and how far you are with it. */
@@ -84,7 +85,7 @@ fun NextUp(n: NextBook, audio: Boolean, modifier: Modifier = Modifier, onLeave: 
         }
         when {
             audio && b?.audio != null -> PillButton("Listen", null, bright = true) { app.listening.play(b); go.player() }
-            !audio && b?.text != null -> PillButton("Read", null, bright = true) { onLeave(); go.read(b.id, null) }
+            !audio && (b?.text != null || b?.comic != null) -> PillButton("Read", null, bright = true) { onLeave(); go.read(b.id, null) }
             f != null -> PillButton(f.short(), null) { if (f.problem != null) app.fetching.again(app.fetching.key(f.book, f.audio)) else { onLeave(); go.book(n.info) } }
             else -> PillButton("Get", Icons.Rounded.Download, bright = true) { choosing = true }
         }

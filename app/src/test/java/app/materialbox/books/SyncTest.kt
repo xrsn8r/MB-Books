@@ -1,6 +1,15 @@
 package app.materialbox.books
 
 import android.app.Application
+import app.materialbox.books.sync.SyncedReads
+import app.materialbox.books.details.workId
+import app.materialbox.books.details.Tome
+import app.materialbox.books.details.Print
+import app.materialbox.books.details.Work
+import app.materialbox.books.details.Works
+import app.materialbox.books.data.ComicCopy
+import app.materialbox.books.data.Way
+import app.materialbox.books.data.Reads
 import app.materialbox.books.addons.Addons
 import app.materialbox.books.data.AudioChapter
 import app.materialbox.books.data.AudioCopy
@@ -71,7 +80,8 @@ class SyncTest {
 
     private inner class Phone(val dir: File = Files.createTempDirectory("sync").toFile()) {
         val library = Library(dir, scope); val prefs = Store(File(dir, "settings.json"), Prefs.serializer(), Prefs()); val addons = Addons(dir, http); val gone = mutableSetOf<String>()
-        val sync = BooksSync(http, File(dir, "account.json"), scope, "Phone", listOf(SyncedBooks(library) { gone += it }, SyncedAddons(addons), SyncedSettings(prefs)))
+        val reads = Reads(dir, Works(http), library, scope)
+        val sync = BooksSync(http, File(dir, "account.json"), scope, "Phone", listOf(SyncedBooks(library) { gone += it }, SyncedAddons(addons), SyncedSettings(prefs), SyncedReads(reads)))
         suspend fun start() = apply { library.load(); prefs.get(); addons.load(); sync.start(emptyFlow<Unit>(), library.damaged || prefs.damaged || addons.damaged) }
         suspend fun book(info: BookInfo = ferry): Book = library.book(info.key)!!
         suspend fun change(info: BookInfo = ferry, change: (Book) -> Book) = library.change(info.key, change)
@@ -123,6 +133,15 @@ class SyncTest {
         // What's filled in by hand reaches the other one, and what a phone finds by itself doesn't undo it.
         b.change { it.copy(series = InSeries("Boats", 1.0, mine = true)) }; b.sync.sync(); a.sync.sync(); assertEquals("Boats", a.book().series!!.name); a.library.series(ferry.key, InSeries("The Harbour", 3.0, "wd:Q1")); a.sync.sync(); b.sync.sync(); assertEquals("Boats", b.book().series!!.name)
         b.change { it.copy(series = null) }; b.sync.sync(); a.sync.sync(); assertEquals(null, a.book().series)
+    }
+
+    @Test fun mangaSyncsToo() = runBlocking {
+        val a = Phone().start(); val b = Phone().start(); val w = Work("manga|my:lantern street", Print.MANGA, "Lantern Street", author = "Ren Hoshino", tomes = listOf(Tome(1.0, "One")))
+        a.reads.add(w); a.reads.way(w.id, Way.STRIP); a.library.add(w.info(2.0)); a.library.change(w.info(2.0).key) { it.copy(comic = ComicCopy("book.cbz", "Shelf", 9, 40)) }; a.library.read(w.info(2.0).key, 7)
+        a.signIn(); a.sync.sync(); b.signIn(by = a); b.sync.sync()
+        assertEquals(Way.STRIP, b.reads.load().single().way); assertEquals("Lantern Street", b.reads.load().single().work.title)
+        b.library.book(w.info(2.0).key)!!.let { assertEquals(null, it.comic); assertEquals(7, it.readTo); assertEquals(w.id, it.info.workId) }
+        b.reads.remove(w.id); b.sync.sync(); a.sync.sync(); assertTrue(a.reads.load().isEmpty()); assertTrue(a.library.load().isEmpty())
     }
 
     @Test fun aDamagedFileRemovesNothing() = runBlocking {

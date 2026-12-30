@@ -2,6 +2,8 @@
 
 package app.materialbox.books.ui
 
+import app.materialbox.books.details.workId
+import app.materialbox.books.details.Work
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -99,6 +101,8 @@ import kotlinx.serialization.Serializable
 @Serializable internal data object SettingsRoute
 @Serializable internal data object AddonsRoute
 @Serializable internal data class BookRoute(val book: String)
+@Serializable internal data object WorksRoute
+@Serializable internal data class WorkRoute(val work: String)
 @Serializable internal data class ReadRoute(val id: String, val at: Int = -1)
 @Serializable internal data class GenreRoute(val genre: String)
 @Serializable internal data class ListRoute(val addon: String, val id: String, val title: String)
@@ -106,12 +110,12 @@ import kotlinx.serialization.Serializable
 /** Where pages can take you. */
 class Go(
     val book: (BookInfo) -> Unit, val read: (id: String, at: Int?) -> Unit, val player: () -> Unit, val search: () -> Unit, val addons: () -> Unit, val genre: (Genre) -> Unit, val shelf: (Addons.Shelf) -> Unit,
-    /** Does something slow, and tells what came of it at the bottom of the screen. */ val say: (String, suspend () -> String) -> Unit,
+    /** Does something slow, and tells what came of it at the bottom of the screen. */ val say: (String, suspend () -> String) -> Unit, val work: (Work) -> Unit,
 )
 val LocalGo = staticCompositionLocalOf<Go> { error("Go not provided") }
 
-private val tabs = listOf(DockItem("Home", Icons.Rounded.Home, Icons.Rounded.Home), DockItem("Search", Icons.Rounded.Search, Icons.Rounded.Search), DockItem("Library", ReadIcon, ReadIcon), DockItem("Settings", Icons.Rounded.Tune, Icons.Rounded.Tune))
-private val routes = listOf(HomeRoute, SearchRoute, LibraryRoute, SettingsRoute)
+private val tabs = listOf(DockItem("Home", Icons.Rounded.Home, Icons.Rounded.Home), DockItem("Search", Icons.Rounded.Search, Icons.Rounded.Search), DockItem("Library", ReadIcon, ReadIcon), DockItem("Manga and light novels", MangaIcon, MangaIcon), DockItem("Settings", Icons.Rounded.Tune, Icons.Rounded.Tune))
+private val routes = listOf(HomeRoute, SearchRoute, LibraryRoute, WorksRoute, SettingsRoute)
 private fun tabOf(e: NavBackStackEntry?) = routes.indexOfFirst { e?.destination?.hasRoute(it::class) == true }
 private fun hasDock(e: NavBackStackEntry?) = e?.destination?.let { !it.hasRoute<ReadRoute>() && !it.hasRoute<AddonsRoute>() } ?: true
 
@@ -124,18 +128,19 @@ fun AppRoot() {
     val app = LocalAppContainer.current; val scope = rememberCoroutineScope(); val nav = rememberNavController(); val entry by nav.currentBackStackEntryAsState()
     val books by app.library.books.collectAsLive(); val now by app.listening.now.collectAsLive()
     val haze = remember { HazeState() }; val backdrop = remember { SheetBackdrop() }; val sheet = remember { PlayerSheet(scope) }
-    var query by rememberSaveable { mutableStateOf("") }; var said by remember { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }; var seek by rememberSaveable { mutableStateOf("") }; var said by remember { mutableStateOf<String?>(null) }
     // The last audiobook stays in the bar, also when nothing was played since the app opened.
     val heard = books?.let { all -> all.firstOrNull { it.id == now.book && it.audio != null } ?: all.filter { it.audio != null && it.listenedLast && it.shelf == ShelfKind.READING }.maxByOrNull { it.opened } }
     fun tab(i: Int) { nav.navigate(routes[i]) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } }
     val ask = askToNotify()
     val go = remember(nav) {
-        Go({ b -> nav.navigate(BookRoute(AppJson.encodeToString(b))) { launchSingleTop = true } }, { id, at -> nav.navigate(ReadRoute(id, at ?: -1)) { launchSingleTop = true } }, { ask(); sheet.open() }, { tab(1) }, { nav.navigate(AddonsRoute) { launchSingleTop = true } }, { nav.navigate(GenreRoute(it.name)) }, { nav.navigate(ListRoute(it.addon.id, it.id, it.title)) },
-            { first, work -> scope.launch { said = first; said = attempt { work() }.getOrElse { it.message ?: "That didn't work" }; delay(3500); said = null } })
+        val work = { w: Work -> nav.navigate(WorkRoute(AppJson.encodeToString(w.copy(tomes = emptyList())))) { launchSingleTop = true } }
+        Go({ b -> if (b.code != null) app.reads.kept.value?.works?.firstOrNull { it.work.id == b.workId }?.let { work(it.work) } ?: Unit else nav.navigate(BookRoute(AppJson.encodeToString(b))) { launchSingleTop = true } }, { id, at -> nav.navigate(ReadRoute(id, at ?: -1)) { launchSingleTop = true } }, { ask(); sheet.open() }, { tab(1) }, { nav.navigate(AddonsRoute) { launchSingleTop = true } }, { nav.navigate(GenreRoute(it.name)) }, { nav.navigate(ListRoute(it.addon.id, it.id, it.title)) },
+            { first, work -> scope.launch { said = first; said = attempt { work() }.getOrElse { it.message ?: "That didn't work" }; delay(3500); said = null } }, work)
     }
     LaunchedEffect(Unit) { app.listening.connect(); app.opened.collect { uri -> go.say("Adding…") { val b = app.scope.async { app.import(listOf(uri)) }.await(); go.book(b.info); "Added ${b.info.title}" } } }
     val fetching by app.fetching.state.collectAsLive(); LaunchedEffect(fetching.isNotEmpty()) { if (fetching.isNotEmpty()) ask() }
-    val at = tabOf(entry); val top = heard != null || at == 1; val typing = at == 1 && WindowInsets.isImeVisible
+    val at = tabOf(entry); val seeks = at == 1 || at == 3; val top = heard != null || seeks; val typing = seeks && WindowInsets.isImeVisible
     val room = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + dockHeight(top)
     val slides = rememberPageSlides(::tabOf); val page = Modifier.background(MaterialTheme.colorScheme.background)
     CompositionLocalProvider(LocalGo provides go, LocalSheetBackdrop provides backdrop, LocalDockRoom provides room) {
@@ -146,6 +151,8 @@ fun AppRoot() {
                 composable<HomeRoute> { SlidingPage(slides, page) { HomeScreen(dockRoom()) } }
                 composable<SearchRoute> { SlidingPage(slides, page) { SearchScreen(query, dockRoom()) } }
                 composable<LibraryRoute> { SlidingPage(slides, page) { LibraryScreen(dockRoom()) } }
+                composable<WorksRoute> { SlidingPage(slides, page) { WorksScreen(seek, dockRoom()) } }
+                composable<WorkRoute> { e -> SlidingPage(slides, page) { val w = remember { AppJson.decodeFromString<Work>(e.toRoute<WorkRoute>().work) }; WorkScreen(w) { nav.popBackStack() } } }
                 composable<SettingsRoute> { SlidingPage(slides, page) { SettingsScreen(dockRoom()) } }
                 composable<BookRoute> { e -> SlidingPage(slides, page) { val b = remember { AppJson.decodeFromString<BookInfo>(e.toRoute<BookRoute>().book) }; BookScreen(b) { nav.popBackStack() } } }
                 composable<ReadRoute> { e -> val r = e.toRoute<ReadRoute>(); SlidingPage(slides, page) { ReaderScreen(r.id, r.at.takeIf { it >= 0 }, { nav.popBackStack() }) { go.player() } } }
@@ -155,8 +162,8 @@ fun AppRoot() {
             }
             AnimatedVisibility(hasDock(entry), Modifier.align(Alignment.BottomCenter), enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
                 val focus = LocalFocusManager.current
-                Dock(tabs, at, { i -> if (i == at) { if (i == 1) query = "" } else tab(i) }, haze, folded = typing, Modifier.imePadding().navigationBarsPadding().padding(DockMargin), top = if (at == 1) ({
-                    DockSearch(query, { query = it }, { focus.clearFocus() }, heard?.let { h -> { BookCover(h.info, h.cover, Modifier.padding(end = 6.dp).height(42.dp).clickable(onClickLabel = "Open the player") { sheet.open() }, RoundedCornerShape(7.dp), spine = false) } })
+                Dock(tabs, at, { i -> if (i == at) { if (i == 1) query = "" else if (i == 3) seek = "" } else tab(i) }, haze, folded = typing, Modifier.imePadding().navigationBarsPadding().padding(DockMargin), top = if (seeks) ({
+                    DockSearch(if (at == 1) query else seek, { if (at == 1) query = it else seek = it }, { focus.clearFocus() }, heard?.let { h -> { BookCover(h.info, h.cover, Modifier.padding(end = 6.dp).height(42.dp).clickable(onClickLabel = "Open the player") { sheet.open() }, RoundedCornerShape(7.dp), spine = false) } }, if (at == 1) "Titles and authors" else "Manga and light novels")
                 }) else heard?.let { h -> { MiniPlayer(h, now, Modifier.dragsSheet(sheet, height)) { sheet.open() } } })
             }
             AnimatedVisibility(said != null, Modifier.align(Alignment.BottomCenter).padding(bottom = room + 26.dp), enter = fadeIn(), exit = fadeOut()) { var last by remember { mutableStateOf("") }; said?.let { last = it }; Box(Modifier.padding(horizontal = 24.dp).frosted(null, CircleShape).padding(22.dp, 13.dp)) { Text(last, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 2) } }

@@ -1,5 +1,9 @@
 package app.materialbox.books
 
+import app.materialbox.books.sync.SyncedReads
+import app.materialbox.books.data.Reads
+import app.materialbox.books.details.Print
+import app.materialbox.books.details.Works
 import app.materialbox.books.details.SeriesFinder
 import app.materialbox.books.data.SeriesShelf
 import app.materialbox.books.sync.BooksSync
@@ -66,7 +70,7 @@ open class BooksApp : Application(), SingletonImageLoader.Factory {
 }
 
 /** Everything that lives as long as the app does. */
-class AppContainer(app: Application, val details: Details? = null, torBoxBase: String = "https://api.torbox.app/v1/api", aiBase: String = "https://openrouter.ai/api/v1", wikidata: String = "https://query.wikidata.org") {
+class AppContainer(app: Application, val details: Details? = null, torBoxBase: String = "https://api.torbox.app/v1/api", aiBase: String = "https://openrouter.ai/api/v1", wikidata: String = "https://query.wikidata.org", works: Works? = null) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).build()
     val coverHttp by lazy { http.newBuilder().addInterceptor(Covers()).build() }
@@ -78,15 +82,18 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     val find = details ?: Details(http)
     val genres = Genres(dir, find)
     val series = SeriesShelf(dir, SeriesFinder(http, find, wikidata), library, scope)
+    val works = works ?: Works(http)
+    val reads = Reads(dir, this.works, library, scope)
     private val router = OpenRouter(http, aiBase)
     val picks = Picks(dir, router, find, library, prefs, scope)
     val torBox = TorBox(http, torBoxBase) { prefs.value.value?.torBox }
-    val fetching = Fetching(library, addons, torBox, http, AudioProbe(::look), scope, mayLoad = { prefs.value.value?.wifiOnly != true || !metered() }, onStart = { FetchingService.start(app) }, sorter = Sorter(router) { prefs.value.value })
+    val fetching = Fetching(library, addons, torBox, http, AudioProbe(::look), scope, mayLoad = { prefs.value.value?.wifiOnly != true || !metered() }, onStart = { FetchingService.start(app) }, sorter = Sorter(router) { prefs.value.value }, number = reads::number)
     internal val addonParts = SyncedAddons(addons)
     internal val settingParts = SyncedSettings(prefs)
+    internal val readParts = SyncedReads(reads)
     internal val declinedParts = SyncedDeclined(picks)
     internal val bookParts = SyncedBooks(library) { gone -> for (id in gone) listOf(true, false).forEach { fetching.forget(fetching.key(id, it)) } }
-    val sync = BooksSync(http, File(dir, "account.json"), scope, "MB Books on ${android.os.Build.MODEL}", listOf(bookParts, addonParts, declinedParts, settingParts))
+    val sync = BooksSync(http, File(dir, "account.json"), scope, "MB Books on ${android.os.Build.MODEL}", listOf(bookParts, readParts, addonParts, declinedParts, settingParts))
     val keySync = KeySync(http, File(dir, "sync.json"), prefs, scope, { sync.signIn }, { sync.signOut() })
     val listening = Listening(app, library, scope) { it.speed ?: prefs.value.value?.speed ?: 1f }
     val updates by lazy { Updates(app, http, scope) }
@@ -94,12 +101,12 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     init {
         scope.launch { prefs.get(); prefs.value.collect { p -> if (p != null) { find.key = p.googleKey; find.order = p.sources } } }
         scope.launch {
-            prefs.get(); library.load(); addons.load(); picks.load()
+            prefs.get(); library.load(); addons.load(); picks.load(); reads.load()
             withContext(Dispatchers.IO) { BooksSync.takeOver(File(dir, "sync.json"), File(dir, "account.json")) }
-            sync.start(merge(library.books, addons.state, addons.changes, picks.kept.map { it?.declined }, prefs.value), prefs.damaged || library.damaged || addons.damaged || picks.damaged)
+            sync.start(merge(library.books, reads.kept, addons.state, addons.changes, picks.kept.map { it?.declined }, prefs.value), prefs.damaged || library.damaged || addons.damaged || picks.damaged || reads.damaged)
             keySync.start(sync.state.map { it.signedIn }); sync.request()
             library.tidy()
-            series.start()
+            series.start(); reads.start()
         }
     }
 
@@ -116,7 +123,7 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     }.getOrNull()
 
     /** Adds files you chose. Several audio files at once are one audiobook. */
-    suspend fun import(uris: List<Uri>): Book {
+    suspend fun import(uris: List<Uri>, print: Print? = null): Book {
         val work = File(app.cacheDir, "import-${System.nanoTime()}").apply { mkdirs() }
         try {
             val files = withContext(Dispatchers.IO) {
@@ -125,7 +132,7 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
                     name to File(work, "in$i").also { f -> (app.contentResolver.openInputStream(u) ?: throw IOException("That file can't be opened")).use { s -> f.outputStream().use(s::copyTo) } }
                 }.sortedWith(compareBy(Fetching.InOrder) { it.first })
             }
-            return fetching.import(files) { t, a -> find.find(t, a) }
+            return fetching.import(files, print, reads::place) { t, a -> find.find(t, a) }
         } finally { withContext(Dispatchers.IO) { work.deleteRecursively() } }
     }
 }

@@ -41,6 +41,10 @@ data class AudioCopy(val parts: List<AudioPart>, val from: String, val bytes: Lo
     fun startOf(part: Int) = parts.take(part).sumOf { it.lengthMs }
 }
 
+/** The pages of a manga, on this phone. */
+@Serializable
+data class ComicCopy(val file: String, val from: String, val bytes: Long, val pages: Int)
+
 @Serializable
 data class Highlight(val from: Int, val to: Int, val text: String, val at: Long)
 
@@ -59,11 +63,11 @@ data class Book(
     /** How far you've read, in letters. */ val readTo: Int = 0, /** How far you've listened, in the whole book. */ val heardToMs: Long = 0,
     val opened: Long = 0, /** Whether you listened last, instead of reading. */ val listenedLast: Boolean = false,
     val highlights: List<Highlight> = emptyList(), @Serializable(with = Bookmarks::class) val bookmarks: List<Bookmark> = emptyList(), val speed: Float? = null,
-    /** How long the text and the audiobook are that the places above count in, for when they aren't on this phone. */ val readOf: Int = 0, val heardOf: Long = 0, val series: InSeries? = null,
+    /** How long the text and the audiobook are that the places above count in, for when they aren't on this phone. */ val readOf: Int = 0, val heardOf: Long = 0, val series: InSeries? = null, /** Places in it count pages instead of letters. */ val comic: ComicCopy? = null,
 ) {
     val readPart get() = textLength.takeIf { it > 0 }?.let { (readTo.toFloat() / it).coerceIn(0f, 1f) }
     val heardPart get() = audioLength.takeIf { it > 0 }?.let { (heardToMs.toFloat() / it).coerceIn(0f, 1f) }
-    val textLength get() = text?.length ?: readOf
+    val textLength get() = text?.length ?: comic?.pages ?: readOf
     val audioLength get() = audio?.lengthMs ?: heardOf
 
     /** The same places in another edition, which has [length] letters. */
@@ -78,7 +82,7 @@ data class Book(
     val part get() = (if (listenedLast) heardPart ?: readPart else readPart ?: heardPart) ?: 0f
     /** Where listening goes on: from the start again, once it's finished. */
     fun goOnMs() = heardToMs.takeIf { it < (audio?.lengthMs ?: 0) - 5_000 } ?: 0
-    val here get() = text != null || audio != null
+    val here get() = text != null || audio != null || comic != null
     val readChapter get() = text?.chapters?.let { c -> c.getOrNull(c.indexOfLast { it.from <= readTo }.coerceAtLeast(0)) }
     val heardChapter get() = audio?.let { it.chapters.getOrNull(it.chapterAt(heardToMs)) }
     val cover get() = info.cover ?: ownCover ?: info.square
@@ -115,14 +119,14 @@ class Library(dir: File, scope: CoroutineScope, private val now: () -> Long = Sy
     suspend fun series(id: String, s: InSeries) = change(id) { b -> val had = b.series; if (had == null || !had.mine && (s.id != null || had.number == null)) b.copy(series = s) else b }
 
     /** [place] is the first letter on the page, and [seen] the last. */
-    suspend fun read(id: String, place: Int, seen: Int = place) = change(id) { b -> moved(b.copy(readTo = place, opened = now(), listenedLast = false), b.text?.let { seen >= it.length - END_LETTERS } == true) }
+    suspend fun read(id: String, place: Int, seen: Int = place) = change(id) { b -> moved(b.copy(readTo = place, opened = now(), listenedLast = false), b.text?.let { seen >= it.length - END_LETTERS } ?: b.comic?.let { seen >= it.pages - 1 } ?: false) }
     suspend fun heard(id: String, ms: Long) = change(id) { b -> moved(b.copy(heardToMs = ms, opened = now(), listenedLast = true), b.audio?.let { ms >= it.lengthMs - END_MS } == true) }
     /** Opening a book you wanted to read makes it one you're reading, and its last page finishes it. */
     private fun moved(b: Book, atEnd: Boolean) = b.copy(shelf = if (atEnd) ShelfKind.FINISHED else ShelfKind.READING)
 
     /** Deletes the files of one way, and keeps the book with how far you were. */
     suspend fun removeFiles(id: String, audio: Boolean) {
-        change(id) { if (audio) it.copy(audio = null, heardOf = it.audioLength) else it.copy(text = null, readOf = it.textLength) }
+        change(id) { if (audio) it.copy(audio = null, heardOf = it.audioLength) else it.copy(text = null, comic = null, readOf = it.textLength) }
         withContext(Dispatchers.IO) { folder(id, audio).deleteRecursively() }
     }
     suspend fun remove(id: String) { merge { all -> all.filter { it.id != id } } }
