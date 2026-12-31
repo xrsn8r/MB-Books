@@ -115,13 +115,14 @@ internal fun Dock(
 
 /** The search field, with what's playing as a small cover at its end. */
 @Composable
-internal fun DockSearch(query: String, onQuery: (String) -> Unit, onDone: () -> Unit, playing: (@Composable () -> Unit)?, hint: String) {
+internal fun DockSearch(query: String, onQuery: (String) -> Unit, onDone: () -> Unit, playing: (@Composable () -> Unit)?, hint: String, /** Glass has no line below it, and nothing above. */ alone: Boolean = false) {
     val ink = LocalContentColor.current
     val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK) r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let(onQuery)
     }
     val context = LocalContext.current
     Row(Modifier.fillMaxSize().drawBehind {
+        if (alone) return@drawBehind
         val y = size.height - 1.dp.toPx(); drawLine(ink.copy(alpha = 0.12f), Offset(20.dp.toPx(), y), Offset(size.width - 20.dp.toPx(), y), 1.5.dp.toPx(), StrokeCap.Round)
     }.padding(start = 20.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Search, null, Modifier.size(24.dp))

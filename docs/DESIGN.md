@@ -24,3 +24,10 @@
 - **Human checks get out of the way.** FlareSolverr on your own server tries first, when extensions go through it. If it can't, the site opens by itself, once, and closes when it lets you in (`Passes.kt`, `SiteScreen.kt`).
 - **Through your server means only through your server.** Every way out an extension has (the app's client, one of its own, a web page) either ends at the server or fails, and names aren't looked up on the phone (`Through.kt`). A silent way back to a direct connection would be worse than an error.
 - **AniList is told, not asked.** `AniList.kt` sends the highest volume you finished, never less than what's there, and leaves finished series alone. Light novels that AniList splits into parts are followed along their sequels for as long as the volumes add up. Only when no series has the same name does the page of the series ask you, once.
+
+**Liquid glass.** The other style, chosen in Settings and synced like the theme. It shares its glass with MaterialBox (`materialbox/common/liquid`).
+
+- **Glass floats, pages don't.** Only the bar, the buttons that stay at the top and sheets are glass. Pages are black, and only Home and the page of a book are lit by a cover. Settings are plain dark groups.
+- **Search is a button beside the tabs.** On the manga page it looks for manga, everywhere else for books, and the round button on the left leads back to where you were.
+- **The player has no glass at all.** It follows Apple Music: a cover with a soft shadow that rests smaller while paused, its colours drifting so slowly that you only notice when you look again, one line without a handle, and white signs. Audiobook artwork is square; without it, the book's own cover is shown whole. Chapters replace songs, and 30 seconds back and forward stand next to play, as they're used most.
+- **Reading stays as it is.** The page's paper and font don't follow the style.

@@ -112,8 +112,7 @@ fun ExtensionsScreen(onBack: () -> Unit) {
             }
         }
     }
-    TopVeil(list.canScrollBackward)
-    Row(Modifier.statusBarsPadding().padding(18.dp, 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { RoundButton(BackIcon, "Back", onClick = onBack); if (all.isNotEmpty()) RoundButton(Icons.Rounded.MoreHoriz, "More") { more = true } }
+    TopButtons(list.canScrollBackward, onBack, onMore = if (all.isNotEmpty()) ({ more = true }) else null)
     if (more) GlassSheet({ more = false }) { close -> SheetTitle("Manga extensions"); Line("Update all", "Gets the newest version of each one", Modifier.padding(horizontal = 6.dp), { close(); go.say("Updating extensions…") { val n = app.extensions.update(); if (n == 0) "All extensions are up to date" else if (n == 1) "Updated one extension" else "Updated $n extensions" } }); Spacer(Modifier.height(20.dp)) }
     found?.let { (repo, list) -> ExtensionList(repo, list, state) { found = null } }
     setting?.let { ExtensionSheet(it) { setting = null } }

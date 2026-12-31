@@ -1,5 +1,6 @@
 package app.materialbox.books.ui
 
+import app.materialbox.common.largeTitle
 import app.materialbox.books.data.SeriesShelf
 import app.materialbox.books.details.seriesKey
 import app.materialbox.books.details.SeriesBook
@@ -93,7 +94,7 @@ fun BookScreen(given: BookInfo, onBack: () -> Unit) {
             Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.Bottom) {
                 BookCover(info, cover, Modifier.width(148.dp), lift = 18.dp); Spacer(Modifier.width(20.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(info.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp, lineHeight = 31.sp), color = ink, maxLines = 5, overflow = TextOverflow.Ellipsis)
+                    Text(info.title, Modifier.largeTitle(info.title), style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp, lineHeight = 31.sp), color = ink, maxLines = 5, overflow = TextOverflow.Ellipsis)
                     info.author?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = accent, maxLines = 2) }
                     series?.let { Text(it.words(), Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Show the series") { part = Part.SERIES }.padding(vertical = 3.dp), style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                     listOfNotNull(info.year?.toString(), info.genre).joinToString(" · ").ifEmpty { null }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -144,8 +145,7 @@ fun BookScreen(given: BookInfo, onBack: () -> Unit) {
             }
         }
     }
-    TopVeil(list.canScrollBackward)
-    Row(Modifier.statusBarsPadding().padding(18.dp, 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { RoundButton(BackIcon, "Back", fill = Color.Black.copy(alpha = if (dark) 0.35f else 0.12f), onClick = onBack); RoundButton(Icons.Rounded.MoreHoriz, "More", fill = Color.Black.copy(alpha = if (dark) 0.35f else 0.12f)) { more = true } }
+    TopButtons(list.canScrollBackward, onBack, dim = true) { more = true }
     choosing?.let { CopiesSheet(info, it) { choosing = null } }
     if (naming && book != null) SeriesSheet(book) { naming = false }
     if (more) GlassSheet({ more = false }) { close ->

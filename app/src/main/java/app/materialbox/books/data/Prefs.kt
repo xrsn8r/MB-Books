@@ -6,6 +6,9 @@ import kotlinx.serialization.Serializable
 
 @Serializable enum class ThemeMode(val title: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
 
+/** Liquid glass is always dark, with a player like the one of Apple Music. */
+@Serializable enum class AppStyle(val title: String) { MATERIAL("Material"), GLASS("Liquid glass") }
+
 /** What a page of a book looks like. COVER takes the colours of the book. */
 @Serializable enum class Paper(val title: String) { COVER("Cover"), LIGHT("Paper"), GREY("Grey"), BLACK("Black") }
 @Serializable enum class ReadingFont(val title: String) { SERIF("Literata"), ROUND("MB Round") }
@@ -15,6 +18,7 @@ data class Reading(val paper: Paper = Paper.BLACK, val size: Int = 19, val font:
 
 @Serializable
 data class Prefs(
+    val style: AppStyle = AppStyle.MATERIAL,
     val theme: ThemeMode = ThemeMode.DARK, val pureBlack: Boolean = true, val googleKey: String? = null, val sources: List<Source> = Source.entries,
     val torBox: String? = null, val wifiOnly: Boolean = true, val reading: Reading = Reading(), val speed: Float = 1f,
     /** For recommendations: an OpenRouter key and a model there. */ val aiKey: String? = null, val aiModel: AiModel? = null, /** What you like, in your own words. */ val likes: String = "", val aiAuto: Boolean = true,

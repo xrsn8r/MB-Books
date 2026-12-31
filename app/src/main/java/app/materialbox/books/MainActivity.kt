@@ -1,5 +1,6 @@
 package app.materialbox.books
 
+import app.materialbox.books.data.AppStyle
 import app.materialbox.books.data.AniList
 import android.content.Intent
 import app.materialbox.common.askedByVoice
@@ -33,9 +34,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             // One frame at most: the settings are a small file.
             val prefs by app.prefs.value.collectAsLive(); val p = prefs ?: return@setContent
-            val dark = when (p.theme) { ThemeMode.SYSTEM -> isSystemInDarkTheme(); ThemeMode.LIGHT -> false; ThemeMode.DARK -> true }
+            val glass = p.style == AppStyle.GLASS
+            val dark = glass || when (p.theme) { ThemeMode.SYSTEM -> isSystemInDarkTheme(); ThemeMode.LIGHT -> false; ThemeMode.DARK -> true }
             LaunchedEffect(dark) { val none = android.graphics.Color.TRANSPARENT; val style = if (dark) SystemBarStyle.dark(none) else SystemBarStyle.light(none, none); enableEdgeToEdge(style, style) }
-            CompositionLocalProvider(LocalAppContainer provides app) { BooksTheme(p.theme, p.pureBlack) { AppRoot() } }
+            CompositionLocalProvider(LocalAppContainer provides app) { BooksTheme(p.theme, p.pureBlack, glass) { AppRoot() } }
         }
     }
 

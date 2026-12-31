@@ -122,8 +122,7 @@ fun AddonsScreen(onBack: () -> Unit) {
             }
         }
     }
-    TopVeil(list.canScrollBackward)
-    Row(Modifier.statusBarsPadding().padding(18.dp, 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { RoundButton(BackIcon, "Back", onClick = onBack); if (books.isNotEmpty()) RoundButton(Icons.Rounded.MoreHoriz, "More") { more = true } }
+    TopButtons(list.canScrollBackward, onBack, onMore = if (books.isNotEmpty()) ({ more = true }) else null)
     if (more) GlassSheet({ more = false }) { close -> SheetTitle("Addons"); Line("Update all", "Gets the newest version of each addon", Modifier.padding(horizontal = 6.dp), { close(); go.say("Updating addons…") { val n = app.addons.updateAll(); if (n == 0) "All addons are up to date" else if (n == 1) "Updated one addon" else "Updated $n addons" } }); Spacer(Modifier.height(20.dp)) }
     found?.let { (repo, list) -> RepositorySheet(repo, list, books) { found = null } }
     if (torBox) TorBoxSheet(prefs?.torBox != null) { torBox = false }

@@ -40,7 +40,7 @@ fun LibraryScreen(room: Dp) {
     val shown = if (kind == "series") emptyList() else books.filter { kind == "" || (if (kind == "here") it.here else it.shelf.name == kind) }.sortedByDescending { maxOf(it.opened, it.added) }
     val lit = remember(books) { books.maxByOrNull { maxOf(it.opened, it.added) }?.cover }
     Backdrop(lit, strength = 0.75f, until = 0.4f)
-    LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp, WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 18.dp, 24.dp, room + 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp, WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + pageTop(), 24.dp, room + 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.wide(24.dp)) {
                 PageTitle("Library") { AddFiles { RoundButton(Plus, "Add books from this phone", onClick = it) } }

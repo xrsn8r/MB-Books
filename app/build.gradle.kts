@@ -76,7 +76,7 @@ android {
     }
 
     // Code all my apps use, from MaterialBox's repository (materialbox/common/README.md).
-    for (part in listOf("core", "updates", "ui", "glass", "pages", "android", "sync", "car")) sourceSets["main"].kotlin.directories.add("../materialbox/common/$part")
+    for (part in listOf("core", "updates", "ui", "glass", "pages", "android", "liquid", "cover", "sync", "car")) sourceSets["main"].kotlin.directories.add("../materialbox/common/$part")
     // The made-up extension that scripts/try-app.py adds to the real app.
     sourceSets["test"].kotlin.directories.add("../testext/src/main/java")
 
@@ -123,6 +123,7 @@ dependencies {
     implementation(libs.haze)
     implementation(libs.haze.blur)
     implementation(libs.haze.blur.materials)
+    implementation(libs.backdrop)
     implementation(libs.material.color.utilities)
 
     testImplementation(libs.junit)

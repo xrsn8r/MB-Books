@@ -1,5 +1,8 @@
 package app.materialbox.books
 
+import app.materialbox.books.ui.collectAsLive
+import app.materialbox.books.data.AppStyle
+import androidx.compose.runtime.getValue
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
@@ -143,7 +146,7 @@ abstract class Pages {
     }
     protected fun show(mode: ThemeMode = ThemeMode.DARK, black: Boolean = true) {
         container.listening.pretend(Heard(), 0)
-        compose.setContent { CompositionLocalProvider(LocalAppContainer provides container) { BooksTheme(mode, black) { AppRoot() } } }; settle()
+        compose.setContent { CompositionLocalProvider(LocalAppContainer provides container) { val p by container.prefs.value.collectAsLive(); BooksTheme(mode, black, p?.style == AppStyle.GLASS) { AppRoot() } } }; settle()
     }
     /** Off this thread, whose clock stands still. */
     protected suspend fun findSeries() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { container.series.look() }

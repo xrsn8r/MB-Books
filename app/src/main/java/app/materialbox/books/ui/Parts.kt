@@ -1,5 +1,17 @@
 package app.materialbox.books.ui
 
+import app.materialbox.common.LocalLiquidGlass
+import app.materialbox.common.LocalGlassTop
+import app.materialbox.common.seenThroughGlass
+import app.materialbox.common.pane
+import app.materialbox.common.clearGlass
+import app.materialbox.common.GlassSwitch
+import app.materialbox.common.largeTitle
+import app.materialbox.common.Holds
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -81,8 +93,11 @@ const val BOOK_RATIO = 1f / 1.48f
 /** The cover, blurred until only its light is left, melting into the app's own background. */
 @Composable
 fun Backdrop(cover: String?, modifier: Modifier = Modifier, strength: Float = 1f, /** Where it's gone, as a part of the page. */ until: Float = 0.62f) {
-    val look = rememberLook(cover); val page = MaterialTheme.colorScheme.background; val dark = LocalDarkTheme.current
-    Box(modifier.fillMaxSize().background(page)) {
+    val page = MaterialTheme.colorScheme.background
+    // In the Liquid glass style only the page of a book is lit by its cover, and Home by the one in front.
+    if (LocalLiquidGlass.current && strength < 1f) return
+    val look = rememberLook(cover); val dark = LocalDarkTheme.current
+    Box(modifier.fillMaxSize().seenThroughGlass().background(page)) {
         Crossfade(look, animationSpec = tween(500), label = "backdrop") { l ->
             if (l != null) Image(l.soft, null, Modifier.fillMaxSize().drawWithContent {
                 drawContent()
@@ -122,13 +137,15 @@ val barGlass: Color @Composable get() = if (LocalPureBlack.current) Color(0xFF14
 
 @Composable
 fun Modifier.frosted(haze: HazeState?, shape: Shape, tint: Color = barGlass): Modifier {
+    if (LocalLiquidGlass.current) return pane(shape)
     val base = clip(shape)
     return (if (haze != null && canBlur && !LocalPowerSave.current) base.hazeBlur(HazeInput.Sources(haze), HazeMaterials.thick(tint)) else base.background(tint.copy(alpha = 0.97f))).border(1.dp, ink.copy(alpha = 0.16f), shape)
 }
 
 @Composable
 fun GlassCard(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(30.dp), content: @Composable ColumnScope.() -> Unit) =
-    Column(modifier.fillMaxWidth().clip(shape).background(if (LocalDarkTheme.current) Color.White.copy(alpha = 0.085f) else Color.White.copy(alpha = 0.7f)).border(1.dp, ink.copy(alpha = 0.1f), shape), content = content)
+    if (LocalLiquidGlass.current) Column(modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), content = content)
+    else Column(modifier.fillMaxWidth().clip(shape).background(if (LocalDarkTheme.current) Color.White.copy(alpha = 0.085f) else Color.White.copy(alpha = 0.7f)).border(1.dp, ink.copy(alpha = 0.1f), shape), content = content)
 
 @Composable
 fun CardLine(inset: Dp = 18.dp) = HorizontalDivider(Modifier.padding(horizontal = inset), color = ink.copy(alpha = 0.09f))
@@ -136,6 +153,8 @@ fun CardLine(inset: Dp = 18.dp) = HorizontalDivider(Modifier.padding(horizontal 
 /** Keeps what scrolls away under the status bar and the buttons there out of their way. */
 @Composable
 fun TopVeil(shown: Boolean) {
+    // The top of a glass page has its own.
+    if (LocalLiquidGlass.current) return
     val page = MaterialTheme.colorScheme.background; val seen by animateFloatAsState(if (shown) 1f else 0f, label = "veil")
     Box(Modifier.fillMaxWidth().height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 92.dp).graphicsLayer { alpha = seen }.background(Brush.verticalGradient(0f to page, 0.72f to page.copy(alpha = 0.92f), 1f to Color.Transparent)))
 }
@@ -147,14 +166,14 @@ val ButtonHeight = 52.dp
 fun PillButton(text: String, icon: ImageVector?, modifier: Modifier = Modifier, bright: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val on = if (bright) paper else ink
     Row(
-        modifier.height(ButtonHeight).clip(CircleShape).background(if (bright) ink.copy(alpha = if (enabled) 1f else 0.4f) else veil).clickable(enabled, role = Role.Button, onClick = onClick).padding(horizontal = 24.dp),
+        modifier.height(ButtonHeight).then(if (!bright && LocalLiquidGlass.current) Modifier.clearGlass().clip(CircleShape) else Modifier.clip(CircleShape).background(if (bright) ink.copy(alpha = if (enabled) 1f else 0.4f) else veil)).clickable(enabled, role = Role.Button, onClick = onClick).padding(horizontal = 24.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) { if (icon != null) { Icon(icon, null, Modifier.size(22.dp), tint = on); Spacer(Modifier.width(9.dp)) }; Text(text, style = MaterialTheme.typography.titleMedium, color = on, maxLines = 1) }
 }
 
 @Composable
 fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, size: Dp = 48.dp, fill: Color = veil, tint: Color = ink, onClick: () -> Unit) = Box(
-    modifier.size(size).clip(CircleShape).background(fill).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center,
+    modifier.size(size).then(if (LocalLiquidGlass.current && fill != Color.Transparent && fill != ink) Modifier.clearGlass().clip(CircleShape) else Modifier.clip(CircleShape).background(fill)).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center,
 ) { Icon(icon, null, Modifier.size(size * 0.48f), tint = tint) }
 
 /** Pills to choose one of a few things. The chosen one is bright. */
@@ -184,16 +203,35 @@ fun Line(title: String, about: String?, modifier: Modifier = Modifier, onClick: 
 /** A switch in the app's own black and white. */
 @Composable
 fun Toggle(on: Boolean, label: String, onChange: (Boolean) -> Unit) {
+    if (LocalLiquidGlass.current) return Box(Modifier.size(62.dp, 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange).semantics { contentDescription = label }, contentAlignment = Alignment.Center) { GlassSwitch(on) }
     val at by animateDpAsState(if (on) 23.dp else 3.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "at"); val fill by animateColorAsState(if (on) ink else veil, label = "fill")
     Box(Modifier.size(50.dp, 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         Box(Modifier.size(50.dp, 30.dp).clip(CircleShape).background(fill)) { Box(Modifier.offset(at, 3.dp).size(24.dp).background(if (on) paper else ink.copy(alpha = 0.7f), CircleShape)) }
     }
 }
 
+/** From the clock to a page's title, which glass buttons stand beside. */
+@Composable internal fun pageTop() = if (LocalLiquidGlass.current) 10.dp else 18.dp
+
 @Composable
-fun PageTitle(text: String, modifier: Modifier = Modifier, end: @Composable RowScope.() -> Unit = {}) = Row(modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-    Text(text, Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 34.sp), color = ink); end()
+fun PageTitle(text: String, modifier: Modifier = Modifier, end: (@Composable RowScope.() -> Unit)? = null) {
+    val top = LocalGlassTop.current
+    // There, the buttons stay at the top of the page, and a small title joins them once this one is gone.
+    if (top != null && end != null) SideEffect { top.action = { Row { end() } } }
+    Row(modifier.fillMaxWidth().heightIn(min = if (top != null) 48.dp else 0.dp).padding(start = 24.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f).largeTitle(text), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 34.sp), color = ink); if (top == null) end?.invoke(this) else if (end != null) Spacer(Modifier.width(48.dp))
+    }
 }
+
+/** What stays at the top of a page further in: the way back, and maybe a menu. [veil] when something slides below it. */
+@Composable
+fun TopButtons(veil: Boolean, onBack: () -> Unit, /** On the page's own colours. */ dim: Boolean = false, onMore: (() -> Unit)? = null) {
+    val top = LocalGlassTop.current; val more: (@Composable () -> Unit)? = onMore?.let { { RoundButton(Icons.Rounded.MoreHoriz, "More", onClick = it) } }
+    if (top != null) return top.Holds(onBack, more)
+    TopVeil(veil); val fill = if (dim) Color.Black.copy(alpha = if (LocalDarkTheme.current) 0.35f else 0.12f) else veil()
+    Row(Modifier.statusBarsPadding().padding(18.dp, 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { RoundButton(BackIcon, "Back", fill = fill, onClick = onBack); if (onMore != null) RoundButton(Icons.Rounded.MoreHoriz, "More", fill = fill, onClick = onMore) }
+}
+@Composable private fun veil() = veil
 @Composable
 fun Heading(text: String, modifier: Modifier = Modifier) = Text(text, modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp), color = ink)
 @Composable

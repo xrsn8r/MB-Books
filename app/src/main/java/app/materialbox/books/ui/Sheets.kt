@@ -1,5 +1,9 @@
 package app.materialbox.books.ui
 
+import app.materialbox.common.LocalLiquidGlass
+import app.materialbox.common.windowGlass
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,8 +55,8 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GlassSheet(onClose: () -> Unit, full: Boolean = false, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = full); val scope = rememberCoroutineScope()
-    GlassSheetFrame(onClose, sheetState = state, tint = barGlass, blurs = android.os.Build.VERSION.SDK_INT >= 36 && !LocalPowerSave.current) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = full); val scope = rememberCoroutineScope(); val glass = LocalLiquidGlass.current
+    GlassSheetFrame(onClose, sheetState = state, tint = if (glass) Color.Transparent else barGlass, instead = if (glass) Modifier.windowGlass(BottomSheetDefaults.ExpandedShape, inside = true) else Modifier.background(barGlass), blurs = !glass && android.os.Build.VERSION.SDK_INT >= 36 && !LocalPowerSave.current) {
         content { scope.launch { state.hide() }.invokeOnCompletion { onClose() } }
     }
 }

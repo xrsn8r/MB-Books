@@ -1,5 +1,6 @@
 package app.materialbox.books.ui
 
+import app.materialbox.books.data.AppStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.background
@@ -71,7 +72,7 @@ fun SettingsScreen(room: Dp) {
     var asked by rememberSaveable { mutableStateOf<String?>(null) }
     val more: @Composable RowScope.() -> Unit = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = quiet) }
     Backdrop(books?.maxByOrNull { it.opened }?.cover, strength = 0.55f, until = 0.36f)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 18.dp, bottom = room + 14.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + pageTop(), bottom = room + 14.dp)) {
         item { PageTitle("Settings", Modifier.heightIn(min = 48.dp)) }
         group("Books") {
             val on = shelf?.books.orEmpty().count { it.on }
@@ -97,15 +98,17 @@ fun SettingsScreen(room: Dp) {
             Line("Speed for new audiobooks", speedText(p.speed), onClick = { asked = "speed" }, end = more)
         }
         group("Look") {
-            Column(Modifier.padding(vertical = 16.dp)) { Pills(ThemeMode.entries.map { it to it.title }, p.theme, inset = 18.dp) { t -> app.change { it.copy(theme = t) } } }; CardLine()
-            Line("Pure black", "Saves battery in the dark") { Toggle(p.pureBlack, "Pure black") { on -> app.change { it.copy(pureBlack = on) } } }
+            StylePicker(p.style, Modifier.padding(18.dp, 18.dp, 18.dp, 8.dp)) { s -> app.change { it.copy(style = s) } }
+            if (p.style == AppStyle.GLASS) Text("Always dark, with clear glass over black pages and a player like the one of Apple Music.", Modifier.padding(start = 20.dp, end = 20.dp, bottom = 18.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
+            else { CardLine(); Column(Modifier.padding(vertical = 16.dp)) { Pills(ThemeMode.entries.map { it to it.title }, p.theme, inset = 18.dp) { t -> app.change { it.copy(theme = t) } } }; CardLine()
+            Line("Pure black", "Saves battery in the dark") { Toggle(p.pureBlack, "Pure black") { on -> app.change { it.copy(pureBlack = on) } } } }
         }
         group("App") {
             val s = update
             Line(if (s is UpdateState.Available) "Version ${s.update.version} is ready" else "Version ${BuildConfig.VERSION_NAME}", when (s) { is UpdateState.Checking -> "Looking…"; is UpdateState.UpToDate -> "This is the newest one"; is UpdateState.Available -> "Tap to install it"; is UpdateState.Downloading -> "Downloading ${percent(s.progress)}"; is UpdateState.Installing -> "Installing…"; is UpdateState.NeedsPermission -> "Allow installing, then come back"; is UpdateState.Failed -> s.message; else -> "Tap to look for a newer one" },
                 onClick = { if (s is UpdateState.Available) app.updates.install(s.update) else app.updates.check() }, end = {}); CardLine()
             val links = LocalUriHandler.current
-            Line("Thanks to", "Google Books, Apple Books and Open Library for book details, and Literata for the reading font", onClick = { links.openUri("https://github.com/xrsn8r/MB-Books") }, end = more)
+            Line("Thanks to", "Google Books, Apple Books and Open Library for book details, Literata and Inter for the fonts, and Backdrop for the glass", onClick = { links.openUri("https://github.com/xrsn8r/MB-Books") }, end = more)
         }
     }
     when (asked) {
