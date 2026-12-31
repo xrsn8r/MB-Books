@@ -48,6 +48,25 @@ class ReadingScreensTest : Pages() {
         listOf(Paper.COVER, Paper.LIGHT, Paper.GREY).forEach { p -> run { container.prefs.update { it.copy(reading = it.reading.copy(paper = p, size = if (p == Paper.LIGHT) 24 else 19, scroll = p == Paper.GREY)) } }; settle(20); compose.onNodeWithText("Chapter 4").assertExists(); shot("read-${p.name.lowercase()}") }
     }
 
+    /** Holds a page halfway, looks at it, and lets go. */
+    private fun half(name: String, y: Float, from: Float = 0.92f, to: Float = 0.36f, on: Boolean = true) {
+        val root = compose.onAllNodes(isRoot()).onFirst()
+        root.performTouchInput { val h = height * y; val w = width; down(androidx.compose.ui.geometry.Offset(w * from, h)); for (i in 1..12) { advanceEventTime(30); moveTo(androidx.compose.ui.geometry.Offset(w * (from + (to - from) * i / 12), h)) } }
+        settle(4); shot(name)
+        root.performTouchInput { if (!on) for (i in 1..12) { advanceEventTime(30); moveTo(androidx.compose.ui.geometry.Offset(width * (to + (from - to) * i / 12), height * y)) }; advanceEventTime(300); up() }; settle(30)
+    }
+
+    @Test fun pagesFlip() {
+        fill(); show(); press("Read"); settle(20); val start = book().readTo
+        half("flip-black", 0.85f); val second = book().readTo; assertTrue("$second", second > start); shot("flip-done")
+        half("flip-back", 0.8f, 0.2f, 0.78f); assertEquals("The page before is there again", start, book().readTo)
+        half("flip-kept", 0.9f, to = 0.8f, on = false); assertEquals("It fell back", start, book().readTo)
+        run { container.prefs.update { it.copy(reading = it.reading.copy(paper = Paper.LIGHT)) } }; settle(20); half("flip-light", 0.85f)
+        half("flip-top", 0.12f, to = 0.38f); half("flip-early", 0.9f, to = 0.72f)
+        run { container.prefs.update { it.copy(reading = it.reading.copy(paper = Paper.COVER)) } }; settle(20); half("flip-cover", 0.75f, to = 0.35f)
+        val before = book().readTo; run { container.prefs.update { it.copy(reading = it.reading.copy(flip = false)) } }; settle(20); half("flip-slide", 0.85f); assertTrue(book().readTo > before)
+    }
+
     @Test fun listening() {
         fill(); show(); play(); player()
         compose.onNodeWithText("Read here").assertExists(); compose.onNodeWithText("1 h 28 min left in book").assertExists(); compose.onNodeWithText("1.25×").assertExists(); shot("listen")

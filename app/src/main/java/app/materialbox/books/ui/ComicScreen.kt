@@ -1,5 +1,6 @@
 package app.materialbox.books.ui
 
+import androidx.compose.foundation.pager.PagerDefaults
 import android.graphics.Bitmap
 import androidx.collection.LruCache
 import androidx.compose.animation.AnimatedVisibility
@@ -154,6 +155,7 @@ fun ChapterScreen(work: String, first: String, onBack: () -> Unit) {
 private fun Pages(shown: Shown, title: String, work: String, start: Int, saw: (Int, Int) -> Unit, onBack: () -> Unit, end: @Composable (() -> Unit) -> Unit) {
     val app = LocalAppContainer.current; val leaves = shown.leaves; val count = leaves.size
     val kept by app.reads.kept.collectAsLive(); val way = kept?.works?.firstOrNull { it.work.id == work }?.turns ?: return
+    val prefs by app.prefs.value.collectAsLive()
     var place by rememberSaveable { mutableIntStateOf(start) }; var jumped by rememberSaveable { mutableIntStateOf(0) }
     var bar by rememberSaveable { mutableStateOf(false) }; var sheet by remember { mutableStateOf<String?>(null) }
     fun see(first: Int, last: Int) { place = first; saw(first, last) }
@@ -164,7 +166,7 @@ private fun Pages(shown: Shown, title: String, work: String, start: Int, saw: (I
         val wide = maxWidth > maxHeight; val width = constraints.maxWidth; val height = constraints.maxHeight
         key(way, wide, jumped) {
             if (way == Way.STRIP) Strip(shown, place, width, { bar = !bar }, ::ended, ::see)
-            else Turned(shown, remember(wide) { spreads(List(count) { leaves.page(it) }, wide) }, place, way == Way.RIGHT, width, height, { bar = !bar }, ::ended, ::see)
+            else Turned(shown, remember(wide) { spreads(List(count) { leaves.page(it) }, wide) }, place, way == Way.RIGHT, prefs?.reading?.flip != false && canFlip && !wide, width, height, { bar = !bar }, ::ended, ::see)
         }
         AnimatedVisibility(bar, Modifier.align(Alignment.TopStart), enter = fadeIn(), exit = fadeOut()) { RoundButton(BackIcon, "Back", Modifier.statusBarsPadding().padding(16.dp, 4.dp), fill = barGlass, onClick = onBack) }
         AnimatedVisibility(bar, Modifier.align(Alignment.BottomCenter), enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
@@ -179,7 +181,9 @@ private fun Pages(shown: Shown, title: String, work: String, start: Int, saw: (I
         }
     }
     when (sheet) {
-        "way" -> GlassSheet({ sheet = null }) { close -> SheetTitle("How pages turn"); Way.entries.forEach { w -> Choice(w.title, when (w) { Way.RIGHT -> "How manga is read"; Way.LEFT -> "How most other comics are read"; Way.STRIP -> "For webtoons, which are drawn to scroll" }, w == way) { app.scope.launch { app.reads.way(work, w) }; close() } }; Text("Remembered for this series.", Modifier.padding(24.dp, 12.dp, 24.dp, 24.dp), style = MaterialTheme.typography.bodyMedium, color = quiet) }
+        "way" -> GlassSheet({ sheet = null }) { close -> SheetTitle("How pages turn"); Way.entries.forEach { w -> Choice(w.title, when (w) { Way.RIGHT -> "How manga is read"; Way.LEFT -> "How most other comics are read"; Way.STRIP -> "For webtoons, which are drawn to scroll" }, w == way) { app.scope.launch { app.reads.way(work, w) }; close() } }; Text("Remembered for this series.", Modifier.padding(24.dp, 12.dp, 24.dp, if (way == Way.STRIP || !canFlip) 24.dp else 12.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
+            if (way != Way.STRIP && canFlip) { Pills(listOf(true to "Flip", false to "Slide"), prefs?.reading?.flip != false) { f -> app.change { it.copy(reading = it.reading.copy(flip = f)) } }; Spacer(Modifier.height(20.dp)) }
+        }
         "end" -> end { sheet = null }
     }
 }
@@ -193,17 +197,20 @@ internal fun spreads(pages: List<Comic.Page?>, two: Boolean): List<IntRange> {
 }
 
 @Composable
-private fun Turned(shown: Shown, spreads: List<IntRange>, start: Int, fromRight: Boolean, width: Int, height: Int, onMiddle: () -> Unit, onEnd: () -> Unit, saw: (Int, Int) -> Unit) {
+private fun Turned(shown: Shown, spreads: List<IntRange>, start: Int, fromRight: Boolean, /** Two pages next to each other always slide. */ flips: Boolean, width: Int, height: Int, onMiddle: () -> Unit, onEnd: () -> Unit, saw: (Int, Int) -> Unit) {
     val scope = rememberCoroutineScope(); val first = remember { spreads.indexOfFirst { start in it }.coerceAtLeast(0) }
     // One more after the last, which only says that it's over.
     val pager = rememberPagerState(first) { spreads.size + 1 }; val end by rememberUpdatedState(onEnd); val see by rememberUpdatedState(saw)
     LaunchedEffect(pager) { var before = first; snapshotFlow { pager.settledPage }.collectLatest { i -> if (i == spreads.size) { end(); pager.animateScrollToPage(spreads.lastIndex) } else if (i != before) see(spreads[i].first, spreads[i].last); before = i } }
     LaunchedEffect(pager.settledPage) { for (i in listOf(1, 2, -1)) spreads.getOrNull(pager.settledPage + i)?.forEach { p -> attempt { shown.load(p, width, height) } } }
-    HorizontalPager(pager, Modifier.fillMaxSize(), reverseLayout = fromRight, key = { it }) { i ->
+    val grip = remember { Grip() }
+    val fling = if (flips) PagerDefaults.flingBehavior(pager, snapAnimationSpec = FlipOn) else PagerDefaults.flingBehavior(pager)
+    HorizontalPager(pager, Modifier.fillMaxSize().grips(grip), beyondViewportPageCount = if (flips) 1 else 0, flingBehavior = fling, reverseLayout = fromRight, key = { it }) { i ->
         val s = spreads.getOrNull(i)
-        if (s == null) Box(Modifier.fillMaxSize()) else Zoomed(pager.settledPage == i, { x -> val ahead = if (x < 0.3f) -1 else if (x > 0.7f) 1 else 0; if (ahead == 0) onMiddle() else scope.launch { pager.animateScrollToPage((pager.targetPage + if (fromRight) -ahead else ahead).coerceIn(0, spreads.size)) } }) {
+        val page = @Composable { if (s == null) Box(Modifier.fillMaxSize()) else Zoomed(pager.settledPage == i, { x -> val ahead = if (x < 0.3f) -1 else if (x > 0.7f) 1 else 0; if (ahead == 0) onMiddle() else scope.launch { pager.animateScrollToPage((pager.targetPage + if (fromRight) -ahead else ahead).coerceIn(0, spreads.size)) } }) {
             Row(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterVertically) { (if (fromRight) s.reversed() else s.toList()).forEach { p -> Picture(shown, p, width, height, if (s.first == s.last) Modifier.fillMaxSize() else Modifier.weight(1f).fillMaxHeight(), if (s.first == s.last) 0f else if ((p == s.first) == fromRight) -1f else 1f) } }
-        }
+        } }
+        if (flips && canFlip) FlippingPage(pager, i, Color.Black, grip, fromRight) { page() } else page()
     }
 }
 

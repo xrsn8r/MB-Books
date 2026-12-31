@@ -14,7 +14,7 @@ import kotlinx.serialization.Serializable
 @Serializable enum class ReadingFont(val title: String) { SERIF("Literata"), ROUND("MB Round") }
 
 @Serializable
-data class Reading(val paper: Paper = Paper.BLACK, val size: Int = 19, val font: ReadingFont = ReadingFont.SERIF, val spacing: Float = 1.6f, /** Scroll down instead of turning pages. */ val scroll: Boolean = false)
+data class Reading(val paper: Paper = Paper.BLACK, val size: Int = 19, val font: ReadingFont = ReadingFont.SERIF, val spacing: Float = 1.6f, /** Scroll down instead of turning pages. */ val scroll: Boolean = false, /** Pages bend over like paper instead of sliding. For manga too. */ val flip: Boolean = true)
 
 @Serializable
 data class Prefs(
