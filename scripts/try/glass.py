@@ -5,7 +5,7 @@ if any(n.get("text") == "Pure black" for n in nodes()): sys.exit("::error::The s
 def tabs():
     if any(n.get("content-desc") == "Show tabs" for n in nodes()): tap("Show tabs")
 tabs()
-for name, inside in (("Library", "Offline"), ("Manga", "Light novels"), ("Home", None)): tap(name, inside, f"glass-{name.lower()}")
+for name, inside in (("Library", "Finished"), ("Manga", "Light novels"), ("Home", None)): tap(name, inside, f"glass-{name.lower()}")
 tap("Search", "Browse", "glass-search"); tap("Home")
 with wave.open("harbour.wav", "wb") as f: f.setnchannels(1); f.setsampwidth(2); f.setframerate(8000); f.writeframes(bytes(8000 * 2 * 600))
 give("harbour.wav", "audio/x-wav"); find("Listen", 20); shot("glass-book"); tap("Listen", name="glass-player"); time.sleep(4)
