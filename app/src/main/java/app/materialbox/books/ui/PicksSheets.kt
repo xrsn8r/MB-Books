@@ -78,12 +78,12 @@ private fun KeySheet(p: Prefs, onChoose: () -> Unit, onClose: () -> Unit) = Glas
 }
 
 @Composable
-private fun ModelSheet(chosen: String?, onClose: () -> Unit) = GlassSheet(onClose, full = true) { close ->
+private fun ModelSheet(chosen: String?, onClose: () -> Unit) = GlassSheet(onClose, full = true, list = true) { close ->
     val app = LocalAppContainer.current; var words by remember { mutableStateOf("") }; var again by remember { mutableIntStateOf(0) }
     val all by produceState<Result<List<AiModel>>?>(null, again) { value = null; value = attempt { app.picks.models() } }
     SheetTitle("Choose a model")
     GlassField(words, { words = it }, "Search models", null) {}
-    LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = sheetEnd(24.dp)) {
         val models = all?.getOrNull()
         if (all == null) item { Box(Modifier.fillMaxWidth().padding(60.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = ink) } }
         else if (models == null) item { Nothing("Can't load the models", all?.exceptionOrNull()?.message.orEmpty(), Modifier.padding(vertical = 40.dp)) { PillButton("Try again", null) { again++ } } }
@@ -116,13 +116,13 @@ fun LikesSheet(now: String, onClose: () -> Unit) = GlassSheet(onClose) { close -
 
 /** Asking for something in your own words, and getting new suggestions. */
 @Composable
-fun AskSheet(onClose: () -> Unit) = GlassSheet(onClose, full = true) { close ->
+fun AskSheet(onClose: () -> Unit) = GlassSheet(onClose, full = true, list = true) { close ->
     val app = LocalAppContainer.current; val go = LocalGo.current; val asked by app.picks.asked.collectAsLive(); val work by app.picks.work.collectAsLive(); val books by app.library.books.collectAsLive(); val keys = LocalSoftwareKeyboardController.current
     var words by rememberSaveable { mutableStateOf(asked?.question.orEmpty()) }; val a = asked
     fun ask(q: String) { words = q; keys?.hide(); app.picks.ask(q) }
     SheetTitle("What are you in the mood for?")
     GlassField(words, { words = it }, "Short, funny and set on a boat", "Ask", busy = a != null && a.books == null && a.problem == null) { ask(words) }
-    LazyColumn(Modifier.fillMaxWidth().heightIn(min = 380.dp).imePadding(), contentPadding = PaddingValues(top = 14.dp, bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxWidth().heightIn(min = 380.dp).imePadding(), contentPadding = sheetEnd(24.dp, 14.dp)) {
         if (a == null) {
             item { Pills(listOf("A weekend read", "Something to laugh about", "A great narrator", "Like my last one").map { it to it }, "", onChoose = ::ask) }
             item {
