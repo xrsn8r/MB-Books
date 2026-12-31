@@ -1,5 +1,11 @@
 package app.materialbox.books
 
+import kotlinx.coroutines.withTimeoutOrNull
+import app.materialbox.books.details.Origins
+import app.materialbox.common.FamilyMember
+import app.materialbox.common.FamilyApp
+import app.materialbox.common.FamilyAccount
+import app.materialbox.common.Family
 import app.materialbox.common.PhoneVolume
 import app.materialbox.books.manga.Trial
 import kotlinx.coroutines.runBlocking
@@ -72,8 +78,24 @@ import app.materialbox.books.manga.PhoneExtensions
 import eu.kanade.tachiyomi.network.NetworkHelper
 import okhttp3.OkHttpClient
 
-open class BooksApp : Application(), SingletonImageLoader.Factory {
+open class BooksApp : Application(), SingletonImageLoader.Factory, FamilyMember {
     open val container by lazy { AppContainer(this) }
+
+    override val family: Family get() = container.family
+    override suspend fun account(): FamilyAccount? {
+        // Read from storage first when the app was only just started for this.
+        val s = withTimeoutOrNull(2_000) { container.sync.state.first { it.signedIn && it.profile != null } } ?: return null; val me = s.profile ?: return null
+        return FamilyAccount(s.server ?: return null, me.id, me.name, me.color, me.avatar, me.locked, aiKey() != null)
+    }
+    override suspend fun signInCode(): Pair<String, String> {
+        val code = container.sync.offerCode()
+        // This one also has to let the device in, as for every new one.
+        container.scope.launch { attempt { container.sync.awaitTyped(code)?.let { container.sync.approve(code.code, it) } } }
+        return code.server to code.code
+    }
+    override suspend fun aiKey(): String? = container.prefs.get().aiKey
+    override suspend fun bookOf(title: String, item: String?): String? = container.origins.name(title, item)
+
     override fun onCreate() { super.onCreate(); Crash.watch(this) }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
@@ -97,8 +119,11 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     val addons = Addons(dir, http)
     val find = details ?: Details(http)
     val genres = Genres(dir, find)
-    val series = SeriesShelf(dir, SeriesFinder(http, find, wikidata), library, scope)
+    private val seriesFinder = SeriesFinder(http, find, wikidata)
+    val series = SeriesShelf(dir, seriesFinder, library, scope)
     val works = works ?: Works(http)
+    val origins = Origins(this.works, seriesFinder, find)
+    val family = Family(app, FamilyApp.BOOKS)
     val reads = Reads(dir, this.works, library, scope)
     val through: Through = Through(http, { (prefs.value.value ?: runBlocking { prefs.get() }).throughServer }, { sync.signIn }).also { it.guard() }
     val passes = Passes(dir, http, scope, through, { sync.signIn })
@@ -109,7 +134,7 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     val chapters = Chapters(dir, app.cacheDir, extensions, plugins, reads)
     val aniList = aniList?.invoke(this) ?: AniList(dir, this.works, reads, library, scope, PhoneLocker("anilist"))
     private val router = OpenRouter(http, aiBase)
-    val picks = Picks(dir, router, find, library, prefs, scope)
+    val picks = Picks(dir, router, find, library, prefs, scope, elsewhere = { family.taste(sync.state.value.profile?.id) })
     internal val volume by lazy { PhoneVolume(app).takeIf { !it.fixed } }
     val torBox = TorBox(http, torBoxBase) { prefs.value.value?.torBox }
     val fetching = Fetching(library, addons, torBox, http, AudioProbe(::look), scope, mayLoad = { prefs.value.value?.wifiOnly != true || !metered() }, onStart = { FetchingService.start(app) }, sorter = Sorter(router) { prefs.value.value }, number = reads::number)
@@ -139,6 +164,8 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     suspend fun throughServer(on: Boolean) { if (on) { sync.signIn ?: throw IOException("Turn on Sync in Settings first"); through.test() }; prefs.update { it.copy(throughServer = on) }; passes.forgetAll(); through.changed() }
 
     /** Books opened from another app. */
+    /** A film or show MaterialBox wants the book of: its title and how that app describes it. */
+    val asked = MutableSharedFlow<Pair<String, String?>>(extraBufferCapacity = 4)
     val opened = MutableSharedFlow<Uri>(extraBufferCapacity = 4, replay = 0)
 
     /** Said at the bottom of the page. */

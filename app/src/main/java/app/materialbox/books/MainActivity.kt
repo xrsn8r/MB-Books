@@ -1,5 +1,6 @@
 package app.materialbox.books
 
+import app.materialbox.common.Family
 import app.materialbox.books.data.AppStyle
 import app.materialbox.books.data.AniList
 import android.content.Intent
@@ -47,6 +48,10 @@ class MainActivity : ComponentActivity() {
 
     private fun open(intent: Intent) {
         if (askedByVoice(this, intent, ListeningService::class.java)) return
+        if (intent.action == Family.OPEN) {
+            val title = Family.text(intent, Family.TITLE) ?: return; val item = Family.text(intent, Family.ITEM, 20_000)
+            lifecycleScope.launch { app.asked.subscriptionCount.first { it > 0 }; app.asked.emit(title to item) }; return
+        }
         val uri = intent.data?.takeIf { intent.action == Intent.ACTION_VIEW } ?: return
         // Back from AniList. The address holds the sign-in, so it doesn't stay with the page.
         if (uri.scheme == AniList.BACK) { val said = uri.toString(); intent.data = null; app.signedIn(said); return }

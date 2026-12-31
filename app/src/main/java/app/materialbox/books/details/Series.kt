@@ -129,7 +129,7 @@ class SeriesFinder(http: OkHttpClient, private val details: Details, private val
         val dated = l.dropLastWhile { it.out == null }; return if (dated.size > 1 && dated.all { it.out != null }) dated + l.drop(dated.size).map { it.copy(out = "9999") } else l
     }
 
-    private suspend fun ask(query: String): List<Map<String, String>> = runInterruptible(Dispatchers.IO) {
+    internal suspend fun ask(query: String): List<Map<String, String>> = runInterruptible(Dispatchers.IO) {
         http.newCall(Request.Builder().url("$wikidata/sparql").header("User-Agent", "MB-Books").header("Accept", "application/sparql-results+json").post(FormBody.Builder().add("query", query).build()).build()).execute().use { r ->
             if (!r.isSuccessful) throw IOException("Wikidata answered with an error (${r.code})")
             val all = runCatching { AppJson.parseToJsonElement(r.body.string()).jsonObject["results"]!!.jsonObject["bindings"] as JsonArray }.getOrElse { throw IOException("The answer makes no sense") }
@@ -137,7 +137,7 @@ class SeriesFinder(http: OkHttpClient, private val details: Details, private val
         }
     }
 
-    private companion object {
+    internal companion object {
         const val LABELS = """SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul,de,fr,es". }"""
         fun quoted(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace(Regex("""\s"""), " ") + "\""
         /** Things without a name get their number for one. */
