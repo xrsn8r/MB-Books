@@ -203,7 +203,7 @@ class Addons(private val dir: File, private val http: OkHttpClient) {
     private fun web(url: String?) = url?.takeIf { it.toHttpUrlOrNull() != null }
 
     /** Its own servers: whatever you typed into its settings that is an address. */
-    private fun runtime(id: String) = AddonRuntime(AddonWeb(http) { memory(id).values().mapNotNull { v -> (runCatching { AppJson.parseToJsonElement(v) }.getOrNull() as? JsonPrimitive)?.contentOrNull?.toHttpUrlOrNull()?.host?.lowercase() }.toSet() })
+    private fun runtime(id: String) = AddonRuntime(AddonWeb(http, { memory(id).values().mapNotNull { v -> (runCatching { AppJson.parseToJsonElement(v) }.getOrNull() as? JsonPrimitive)?.contentOrNull?.toHttpUrlOrNull()?.host?.lowercase() }.toSet() }))
     private fun memory(id: String) = memories.getOrPut(id) { FileMemory(File(kept, name(id))) }
     private fun file(id: String) = File(scripts, "${name(id)}.js")
     /** An id is somebody else's text, so it never becomes a file name as it is. */
@@ -239,19 +239,20 @@ class Addons(private val dir: File, private val http: OkHttpClient) {
             return Listed(o.text("id") ?: return null, o.text("name") ?: return null, o.text("version") ?: "1", o.text("description").orEmpty(), books, audio, o.text("debridSupport") == "required", script.toString(), o.text("language"))
         }
     }
-
-    private class FileMemory(private val file: File) : AddonMemory {
-        private val all by lazy { HashMap(runCatching { AppJson.decodeFromString(MAP, file.readText()) }.getOrDefault(emptyMap())) }
-        @Synchronized override fun get(key: String) = all[key]
-        @Synchronized override fun set(key: String, value: String?) {
-            if (value == null) all.remove(key) else { if (value.length > 500_000) return; all[key] = value }
-            try { file.writeWhole(AppJson.encodeToString(MAP, all).toByteArray()) } catch (_: IOException) {}
-        }
-        @Synchronized fun values() = all.values.toList()
-        @Synchronized fun all() = all.toMap()
-    }
 }
 
 private val MAP = kotlinx.serialization.builtins.MapSerializer(kotlinx.serialization.serializer<String>(), kotlinx.serialization.serializer<String>())
 internal fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 internal fun JsonObject.number(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
+
+internal class FileMemory(private val file: File) : AddonMemory {
+    private val all by lazy { HashMap(runCatching { AppJson.decodeFromString(MAP, file.readText()) }.getOrDefault(emptyMap())) }
+    @Synchronized override fun get(key: String) = all[key]
+    @Synchronized override fun set(key: String, value: String?) {
+        if (value == null) all.remove(key) else { if (value.length > 500_000) return; all[key] = value }
+        try { file.writeWhole(AppJson.encodeToString(MAP, all).toByteArray()) } catch (_: IOException) {}
+    }
+    @Synchronized override fun keys() = all.keys.toList()
+    @Synchronized fun values() = all.values.toList()
+    @Synchronized fun all() = all.toMap()
+}

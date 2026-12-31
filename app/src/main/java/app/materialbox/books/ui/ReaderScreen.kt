@@ -60,6 +60,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -97,8 +98,10 @@ import app.materialbox.books.text.Slice
 import app.materialbox.books.text.Typesetter
 import app.materialbox.common.attempt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -109,10 +112,10 @@ private const val LETTERS_A_MINUTE = 1300
 fun pageOf(place: Int) = place / PAGE_LETTERS + 1
 fun pagesOf(length: Int) = maxOf(1, (length + PAGE_LETTERS - 1) / PAGE_LETTERS)
 
-private class Papers(val page: Color, val ink: Color, val accent: Color, val mark: Color)
+internal class Papers(val page: Color, val ink: Color, val accent: Color, val mark: Color)
 
 @Composable
-private fun papers(paper: Paper, cover: String?): Papers {
+internal fun papers(paper: Paper, cover: String?): Papers {
     val look = rememberLook(cover)
     val dark = paper != Paper.LIGHT
     val accent = look?.accent(dark) ?: if (dark) Color(0xFFB9CDEB) else Color(0xFF7A4B1E); val mark = look?.mark(dark) ?: if (dark) Color(0xFF2C4560) else Color(0xFFF0D9A8)
@@ -160,7 +163,7 @@ private fun Reader(book: Book, text: BookText, epub: Epub, at: Int?, reading: Re
     var chosen by remember { mutableStateOf<Chosen?>(null) }; var asked by remember { mutableStateOf(false) }
     var held by remember { mutableStateOf<Highlight?>(null) }
     var sheet by remember { mutableStateOf<String?>(null) }
-    val typesetter = typesetterFor(text, epub)
+    val typesetter = typesetterFor(text, epub::picture)
     fun jump(to: Int) { place = to.coerceIn(0, maxOf(text.length - 1, 0)); opened++; app.scope.launch { app.library.read(book.id, place) } }
     fun saw(from: Int, to: Int) { place = from; app.scope.launch { app.library.read(book.id, from, to) } }
     val next = rememberNext(book); fun ended() { if (next != null && sheet == null) sheet = "next" }
@@ -181,9 +184,9 @@ private fun Reader(book: Book, text: BookText, epub: Epub, at: Int?, reading: Re
         val setting = with(density) { Setting(if (reading.font == ReadingFont.SERIF) BookFont else AppFont, reading.size.toFloat(), reading.spacing, colours.ink, colours.accent, wide.roundToPx(), (maxHeight - top - bottom).roundToPx()) }
         val flips = reading.turn == Turn.FLIP
         key(opened, setting, reading.turn) {
-            if (reading.scroll) Scrolled(text, typesetter, setting, place, PaddingValues(side, top, side, bottom + 60.dp), book, colours, epub, chosen, { c, done -> chosen = c; asked = done; held = null; bar = false }, { p -> if (chosen != null || held != null) clear() else { held = p?.let { x -> book.highlights.firstOrNull { x in it.from until it.to } }; if (held == null) bar = !bar } }, ::ended, ::saw)
+            if (reading.scroll) Scrolled(text, typesetter, setting, place, PaddingValues(side, top, side, bottom + 60.dp), book.highlights, colours, epub::picture, chosen, { c, done -> chosen = c; asked = done; held = null; bar = false }, { p -> if (chosen != null || held != null) clear() else { held = p?.let { x -> book.highlights.firstOrNull { x in it.from until it.to } }; if (held == null) bar = !bar } }, ::ended, ::saw)
             else Paged(text, typesetter, setting, place, ::ended, ::saw, if (flips) colours.page else null) { leaf, turn ->
-                if (flips) PageEdges(book, text, leaf.from, colours.ink, wide, edges, !bar, place in leaf.from until maxOf(leaf.to, leaf.from + 1))
+                if (flips) PageEdges(book.info.title, text, leaf.from, colours.ink, wide, edges, !bar, place in leaf.from until maxOf(leaf.to, leaf.from + 1))
                 BookLines(leaf, book.highlights, chosen, colours.mark, epub::picture, Modifier.fillMaxSize(), start = with(density) { Offset(side.toPx(), top.toPx()) },
                     onChoose = { c, done -> chosen = c; asked = done; held = null; bar = false },
                     onTap = { p, size, word ->
@@ -193,7 +196,7 @@ private fun Reader(book: Book, text: BookText, epub: Epub, at: Int?, reading: Re
             }
         }
         val chapter = text.chapters.getOrNull(text.chapterAt(place))
-        if (!flips) PageEdges(book, text, place, colours.ink, wide, edges, !bar && !reading.scroll)
+        if (!flips) PageEdges(book.info.title, text, place, colours.ink, wide, edges, !bar && !reading.scroll)
 
         AnimatedVisibility(bar, Modifier.align(Alignment.TopStart), enter = fadeIn(), exit = fadeOut()) { RoundButton(BackIcon, "Back", Modifier.statusBarsPadding().padding(16.dp, 4.dp), fill = barGlass, onClick = onBack) }
         AnimatedVisibility(bar, Modifier.align(Alignment.BottomCenter), enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
@@ -224,20 +227,20 @@ private fun Reader(book: Book, text: BookText, epub: Epub, at: Int?, reading: Re
 
 /** What's written above and below the text: the book, the chapter and how far this page is. When pages flip it's on the paper. */
 @Composable
-private fun PageEdges(book: Book, text: BookText, place: Int, ink: Color, wide: Dp, edges: PaddingValues, far: Boolean, /** The pages next to this one are there too, but nobody has to hear of them. */ said: Boolean = true) = Box(Modifier.fillMaxSize().then(if (said) Modifier else Modifier.clearAndSetSemantics {})) {
+internal fun PageEdges(title: String, text: BookText, place: Int, ink: Color, wide: Dp, edges: PaddingValues, far: Boolean, /** The pages next to this one are there too, but nobody has to hear of them. */ said: Boolean = true) = Box(Modifier.fillMaxSize().then(if (said) Modifier else Modifier.clearAndSetSemantics {})) {
     val chapter = text.chapters.getOrNull(text.chapterAt(place))
     Row(Modifier.width(wide).align(Alignment.TopCenter).padding(top = edges.calculateTopPadding() + 6.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         val small = MaterialTheme.typography.bodyMedium; val dim = ink.copy(alpha = 0.6f)
-        Text(book.info.title, Modifier.weight(1f), style = small, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.weight(1f), style = small, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(chapter?.let { chapterName(it.title) }.orEmpty(), Modifier.widthIn(max = wide / 2), style = small, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     if (far) Text(percent(place / maxOf(text.length, 1).toFloat()), Modifier.align(Alignment.BottomCenter).padding(bottom = maxOf(edges.calculateBottomPadding(), 14.dp)), style = MaterialTheme.typography.labelMedium, color = ink.copy(alpha = 0.45f))
 }
 
 @Composable
-private fun typesetterFor(text: BookText, epub: Epub): Typesetter {
+internal fun typesetterFor(text: BookText, picture: (String) -> ByteArray?): Typesetter {
     val fonts = LocalFontFamilyResolver.current; val density = LocalDensity.current; val side = LocalLayoutDirection.current
-    return remember(density, fonts, text) { Typesetter(TextMeasurer(fonts, density, side, 0), density, epub::picture) }
+    return remember(density, fonts, text) { Typesetter(TextMeasurer(fonts, density, side, 0), density, picture) }
 }
 
 /** Highlights that touch become one. */
@@ -267,7 +270,7 @@ internal fun BookText.words(from: Int, to: Int): String = (blockAt(from)..blockA
 
 /** One page at a time. Chapters are laid out as you get near them. */
 @Composable
-private fun Paged(text: BookText, typesetter: Typesetter, setting: Setting, start: Int, /** You turned the last page. */ onEnd: () -> Unit, saw: (Int, Int) -> Unit, /** What pages that flip are made of. Without it they slide. */ paper: Color?, page: @Composable (Leaf, (Int) -> Unit) -> Unit) {
+internal fun Paged(text: BookText, typesetter: Typesetter, setting: Setting, start: Int, /** You turned the last page. */ onEnd: () -> Unit, saw: (Int, Int) -> Unit, /** What pages that flip are made of. Without it they slide. */ paper: Color?, page: @Composable (Leaf, (Int) -> Unit) -> Unit) {
     val scope = rememberCoroutineScope()
     val laid = remember { mutableStateMapOf<Int, List<Leaf>>() }
     /** The chapter and page that the middle of the pager stands for. */
@@ -311,7 +314,7 @@ private const val MIDDLE = 100_000
 
 /** The whole book under each other. */
 @Composable
-private fun Scrolled(text: BookText, typesetter: Typesetter, setting: Setting, start: Int, room: PaddingValues, book: Book, colours: Papers, epub: Epub, chosen: Chosen?, onChoose: (Chosen, Boolean) -> Unit, onTap: (Int?) -> Unit, onEnd: () -> Unit, saw: (Int, Int) -> Unit) {
+internal fun Scrolled(text: BookText, typesetter: Typesetter, setting: Setting, start: Int, room: PaddingValues, marks: List<Highlight>, colours: Papers, picture: (String) -> ByteArray?, chosen: Chosen?, onChoose: (Chosen, Boolean) -> Unit, onTap: (Int?) -> Unit, onEnd: () -> Unit, saw: (Int, Int) -> Unit, /** What comes below the text. */ end: (@Composable () -> Unit)? = null) {
     val list = rememberLazyListState(text.blockAt(start))
     val seen = remember { HashMap<Int, Leaf>() }
     fun leaf(i: Int) = seen.getOrPut(i) { val p = typesetter.piece(text.blocks[i], text.blocks.getOrNull(i - 1), setting); Leaf(listOf(Slice(p, 0, (p.text?.lineCount ?: 1) - 1, p.gap))) }
@@ -323,13 +326,17 @@ private fun Scrolled(text: BookText, typesetter: Typesetter, setting: Setting, s
             if (moving || list.firstVisibleItemIndex == i && list.firstVisibleItemScrollOffset == 0 && start == 0) return@collectLatest
             val f = list.firstVisibleItemIndex; val slice = leaf(f).slices.single(); val t = slice.piece.text
             val from = slice.piece.block.at + (t?.let { it.getLineStart(it.getLineForVerticalPosition(list.firstVisibleItemScrollOffset - slice.top)) } ?: 0)
-            val end = list.layoutInfo.visibleItemsInfo.lastOrNull()?.let { text.blocks[it.index] }
+            val end = list.layoutInfo.visibleItemsInfo.lastOrNull()?.let { text.blocks.getOrNull(it.index) }
             if (!list.canScrollForward) onEnd()
             if (from != start) saw(from, if (!list.canScrollForward) text.length else end?.at ?: from)
         }
     }
+    // A short text may be over without any scrolling.
+    val over by rememberUpdatedState(onEnd)
+    if (end != null) LaunchedEffect(list) { delay(1_500); snapshotFlow { list.layoutInfo.visibleItemsInfo.isNotEmpty() && !list.canScrollForward }.first { it }; over() }
     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = room) {
-        itemsIndexed(text.blocks, key = { i, _ -> i }) { i, _ -> val l = remember(i) { leaf(i) }; if (l.slices.single().height > 0f) BookLines(l, book.highlights, chosen, colours.mark, epub::picture, wraps = true, onChoose = onChoose, onTap = { _, _, p -> onTap(p) }) }
+        itemsIndexed(text.blocks, key = { i, _ -> i }) { i, _ -> val l = remember(i) { leaf(i) }; if (l.slices.single().height > 0f) BookLines(l, marks, chosen, colours.mark, picture, wraps = true, onChoose = onChoose, onTap = { _, _, p -> onTap(p) }) }
+        if (end != null) item(key = "end") { end() }
     }
 }
 

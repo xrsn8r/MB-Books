@@ -8,7 +8,7 @@ MAPPING=app/build/outputs/mapping/release/mapping.txt
 DEX=$("$ANALYZER" dex packages --defined-only "$APK")
 status=0
 # Navigation looks these up by reflection while the app starts: each needs its instance and serializer.
-for route in HomeRoute SearchRoute LibraryRoute WorksRoute SettingsRoute AddonsRoute ExtensionsRoute; do
+for route in HomeRoute SearchRoute LibraryRoute WorksRoute SettingsRoute AddonsRoute ExtensionsRoute PluginsRoute; do
   short=$(sed -n "s/^app\.materialbox\.books\.ui\.$route -> \(.*\):$/\1/p" "$MAPPING")
   if [ -n "$short" ] && grep -qE "[[:space:]]${short//./\\.} .*INSTANCE" <<< "$DEX" && grep -qE "[[:space:]]${short//./\\.} .*serializer\(\)" <<< "$DEX"; then echo "route kept: $route"
   else echo "::error::R8 removed parts of $route; the app would crash at launch"; status=1; fi
@@ -40,6 +40,8 @@ done
 if grep -qE "HttpSource .*headers\\\$delegate" <<< "$DEX"; then echo "extensions can use: the headers of HttpSource"
 else echo "::error::R8 removed or renamed a private field that extensions use"; status=1; fi
 FILES=$(unzip -l "$APK")
+if grep -q "assets/novels.js" <<< "$FILES"; then echo "libraries included: light novel plugins"
+else echo "::error::The libraries of light novel plugins are missing"; status=1; fi
 for abi in arm64-v8a armeabi-v7a x86_64; do
   if grep -q "lib/$abi/libquickjs.so" <<< "$FILES"; then echo "engine included: $abi"
   else echo "::error::The addon engine is missing for $abi"; status=1; fi

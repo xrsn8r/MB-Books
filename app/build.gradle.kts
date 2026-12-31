@@ -83,7 +83,7 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         // Robolectric's graphics and media3's stand-in decoders crash when they share a process.
-        unitTests.all { it.forkEvery = 1; it.maxParallelForks = 2; it.systemProperty("robolectric.pixelCopyRenderMode", "hardware") }
+        unitTests.all { it.forkEvery = 1; it.maxParallelForks = 3; it.systemProperty("robolectric.pixelCopyRenderMode", "hardware") }
     }
 
     packaging {

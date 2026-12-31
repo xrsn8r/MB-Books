@@ -6,9 +6,13 @@ import app.materialbox.books.data.Followed
 import app.materialbox.books.data.Linked
 import app.materialbox.books.data.Reads
 import app.materialbox.books.data.Store
+import app.materialbox.books.details.Print
 import app.materialbox.books.details.Work
 import app.materialbox.books.details.numberText
 import app.materialbox.books.details.plain
+import app.materialbox.books.novels.OnlineText
+import app.materialbox.books.novels.PluginSource
+import app.materialbox.books.novels.Plugins
 import app.materialbox.books.text.Comic
 import app.materialbox.common.attempt
 import eu.kanade.tachiyomi.network.interceptor.ChallengeException
@@ -27,7 +31,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
@@ -40,12 +46,12 @@ data class Chapter(val key: String, val url: String, val name: String, val numbe
     val label get() = number?.let { "chapter ${numberText(it)}" } ?: name
 }
 
-/** A series an extension found. */
+/** A series an extension or plugin found. */
 class Candidate(val source: Source, val manga: SManga, /** It has just the same name. */ val exact: Boolean)
 class Search(val found: List<Candidate>, /** What went wrong, by site. */ val problems: Map<String, Throwable>)
 
-/** Chapters of manga, from the sites that extensions know. */
-class Chapters(dir: File, private val cache: File, private val extensions: Extensions, private val reads: Reads, private val now: () -> Long = System::currentTimeMillis) {
+/** Chapters of manga from the sites that extensions know, and those of light novels from the sites of plugins. */
+class Chapters(dir: File, private val cache: File, private val extensions: Extensions, private val plugins: Plugins, private val reads: Reads, private val now: () -> Long = System::currentTimeMillis) {
     @Serializable data class Listed(val source: Long, val url: String, val asked: Long, val all: List<Chapter>)
     @Serializable data class All(val by: Map<String, Listed> = emptyMap())
     private val store = Store(File(dir, "chapters.json"), All.serializer(), All())
@@ -55,14 +61,15 @@ class Chapters(dir: File, private val cache: File, private val extensions: Exten
     /** Asks every site at once. Those with just this name come first, then in the order of your extensions. */
     suspend fun search(w: Work, query: String? = null): Search = coroutineScope {
         val names = listOfNotNull(w.title, w.other).map(::plain).filter { it.isNotEmpty() }.toSet(); val wrong = LinkedHashMap<String, Throwable>()
-        val each = extensions.each(); each.forEach { (e, r) -> r.exceptionOrNull()?.let { wrong[e.name] = it.told() } }
-        val all = each.flatMap { it.second.getOrDefault(emptyList()) }.map { s ->
+        // Each plugin has an engine to itself while it searches, so not all of them at once.
+        val turns = Semaphore(if (w.print == Print.NOVEL) 4 else 100)
+        val all = (if (w.print == Print.NOVEL) plugins.sources() else extensions.each().flatMap { (e, r) -> r.exceptionOrNull()?.let { wrong[e.name] = it.told() }; r.getOrDefault(emptyList()) }).map { s ->
             async(Dispatchers.IO) {
                 s to attempt {
-                    withTimeoutOrNull(60.seconds) {
+                    turns.withPermit { withTimeoutOrNull(60.seconds) {
                         for (q in if (query != null) listOf(query) else listOfNotNull(w.title, w.other).distinct()) s.getSearchManga(1, q, s.getFilterList()).mangas.takeIf { it.isNotEmpty() }?.let { return@withTimeoutOrNull it }
                         emptyList()
-                    } ?: throw IOException("It took too long to answer")
+                    } } ?: throw IOException("It took too long to answer")
                 }
             }
         }.awaitAll()
@@ -80,12 +87,12 @@ class Chapters(dir: File, private val cache: File, private val extensions: Exten
     suspend fun refresh(f: Followed, force: Boolean = false): List<Chapter> {
         val l = f.chapters ?: return emptyList(); val had = store.get().by[f.work.id]?.takeIf { it.source == l.source && it.url == l.url }
         if (had != null && !force && now() - had.asked in 0..HOUR) return had.all
-        val all = told { val s = source(l); withContext(Dispatchers.IO) { order(s.getMangaUpdate(manga(l), had?.all.orEmpty().map(::chapter), fetchDetails = false, fetchChapters = true).chapters()) } }
+        val all = told { val s = source(l); if (s is PluginSource) s.chapters(l.url) else withContext(Dispatchers.IO) { order(s.getMangaUpdate(manga(l), had?.all.orEmpty().map(::chapter), fetchDetails = false, fetchChapters = true).chapters()) } }
         store.update { it.copy(by = it.by + (f.work.id to Listed(l.source, l.url, now(), all))) }; return all
     }
     suspend fun forget(id: String) { store.update { it.copy(by = it.by - id) } }
 
-    private suspend fun source(l: Linked) = extensions.source(l.source) ?: throw IOException("Add or turn on the extension for ${l.site} first")
+    private suspend fun source(l: Linked) = plugins.source(l.source) ?: extensions.source(l.source) ?: throw IOException("Add or turn on the extension or plugin for ${l.site} first")
     private fun manga(l: Linked) = SManga.create().apply { url = l.url; title = l.title; l.memo?.let { memo = it } }
     @Suppress("DEPRECATION")
     private fun chapter(c: Chapter) = SChapter.create().apply { url = c.url; name = c.name; date_upload = c.out; scanlator = c.by; c.number?.let { number = numberText(it); chapter_number = it.toFloat() }; c.memo?.let { memo = it } }
@@ -95,9 +102,19 @@ class Chapters(dir: File, private val cache: File, private val extensions: Exten
         val s = source(l) as? HttpSource ?: throw IOException("${l.site} has no pages to show")
         withContext(Dispatchers.IO) {
             val pages = s.getPageList(chapter(c)); if (pages.isEmpty()) throw IOException(if (c.locked) "${l.site} only shows this chapter to some" else "There are no pages in this chapter")
-            val home = File(cache, "chapters"); val dir = File(home, MessageDigest.getInstance("SHA-256").digest("${l.source} ${c.url}".toByteArray()).take(16).joinToString("") { "%02x".format(it) }).apply { mkdirs(); setLastModified(now()) }
-            trim(home, dir); OnlinePages(s, pages, dir)
+            OnlinePages(s, pages, room(l, c))
         }
+    }
+    /** The text of a chapter, with its pictures. It's kept as well, and [ahead] of time it doesn't have to be loaded once you get there. */
+    suspend fun read(l: Linked, c: Chapter, ahead: Boolean = false): OnlineText = told {
+        val s = source(l) as? PluginSource ?: throw IOException("${l.site} has no text to show"); val dir = withContext(Dispatchers.IO) { room(l, c) }
+        val turn = synchronized(reading) { reading.getOrPut(dir.name) { Mutex() } }
+        turn.withLock { OnlineText.load(s, c, dir) }.also { if (!ahead) synchronized(reading) { reading.clear() } }
+    }
+    private val reading = HashMap<String, Mutex>()
+    private fun room(l: Linked, c: Chapter): File {
+        val home = File(cache, "chapters"); val dir = File(home, MessageDigest.getInstance("SHA-256").digest("${l.source} ${c.url}".toByteArray()).take(16).joinToString("") { "%02x".format(it) }).apply { mkdirs(); setLastModified(now()) }
+        trim(home, dir); return dir
     }
     /** The ones opened longest ago go first. */
     private fun trim(home: File, but: File) {
@@ -143,7 +160,7 @@ class Chapters(dir: File, private val cache: File, private val extensions: Exten
     }
 }
 
-/** Extensions can fail in every way there is: this gives words for the screen. */
+/** Extensions and plugins can fail in every way there is: this gives words for the screen. */
 internal suspend fun <T> told(work: suspend () -> T): T = attempt { work() }.getOrElse { throw it.told() }
 internal fun Throwable.told(): Throwable = generateSequence(this) { it.cause }.take(6).firstOrNull { it is ChallengeException } ?: when (this) {
     is java.net.UnknownHostException, is java.net.ConnectException -> IOException("The site can't be reached", this)

@@ -37,7 +37,7 @@ class AddonRuntimeTest {
     private val home = "http://127.0.0.1:${server.address.port}"
     private val kept = HashMap<String, String>()
     private val memory = object : AddonMemory { override fun get(key: String) = kept[key]; override fun set(key: String, value: String?) { if (value == null) kept -= key else kept[key] = value } }
-    private fun runtime(vararg own: String) = AddonRuntime(AddonWeb(OkHttpClient()) { own.toSet() })
+    private fun runtime(vararg own: String) = AddonRuntime(AddonWeb(OkHttpClient(), { own.toSet() }))
     @After fun stop() = server.stop(0)
 
     private fun value(js: String, runtime: AddonRuntime = runtime("127.0.0.1")) = runBlocking { runtime.call("__cinderExport = { async go(a, b) { $js } };", memory, "go", JsonPrimitive("one"), JsonPrimitive(2)) }

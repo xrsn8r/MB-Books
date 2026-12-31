@@ -104,7 +104,7 @@ abstract class Pages {
     protected val home: String = "http://127.0.0.1:${server.address.port}"
     protected val app get() = RuntimeEnvironment.getApplication()
     protected open val trial: app.materialbox.books.manga.Trial? = null
-    protected val container by lazy { AppContainer(app, Details(OkHttpClient(), home, home, home, home), torBoxBase = "$home/box", aiBase = "$home/ai", wikidata = home, extensionFiles = extensionFiles, trial = trial, works = Works(OkHttpClient(), "$home/ani", "$home/rn", "$home/rnp"), aniList = { AniList(RuntimeEnvironment.getApplication().filesDir, works, reads, library, scope, object : Locker { override fun lock(text: String) = text.reversed(); override fun open(locked: String) = locked.reversed() }, pauseMs = 0) }) }
+    protected val container by lazy { AppContainer(app, Details(OkHttpClient(), home, home, home, home), torBoxBase = "$home/box", aiBase = "$home/ai", wikidata = home, extensionFiles = extensionFiles, pluginsAt = { setOf("127.0.0.1") }, trial = trial, works = Works(OkHttpClient(), "$home/ani", "$home/rn", "$home/rnp"), aniList = { AniList(RuntimeEnvironment.getApplication().filesDir, works, reads, library, scope, object : Locker { override fun lock(text: String) = text.reversed(); override fun open(locked: String) = locked.reversed() }, pauseMs = 0) }) }
     /** Every file is the made-up extension of testext, signed by whom the list says. */
     private val extensionFiles = object : ExtensionFiles { override fun inspect(apk: File) = Inspected("x.light", 3, 1.6, "ab".repeat(32), emptyList()); override fun open(apk: File, what: Inspected) = listOf(Lighthouse()) }
     protected val ferry = "night ferry/lane"

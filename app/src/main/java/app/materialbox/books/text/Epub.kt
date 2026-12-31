@@ -83,7 +83,7 @@ class Epub(private val file: File) {
     private fun xml(zip: ZipFile, path: String): Document? = text(zip, path)?.let { Jsoup.parse(it, "", Parser.xmlParser()) }
 
     /** Turns a page into blocks. */
-    private class Collector(private val out: MutableList<Block>, private val path: String, private val marks: MutableMap<String, Int>) {
+    private class Collector(private val out: MutableList<Block>, private val path: String, private val marks: MutableMap<String, Int>, /** Finds a picture's place. Null for those that aren't in the book. */ private val find: (Element) -> String? = { n -> (n.attr("src").ifEmpty { n.attr("xlink:href") }.ifEmpty { n.attr("href") }).takeIf { it.isNotEmpty() && ':' !in it }?.let { join(path, it) } }) {
         private val line = StringBuilder(); private val styles = ArrayList<Styled>()
         private var kind = Block.Kind.TEXT
         private val end get() = out.lastOrNull()?.let { it.at + it.length } ?: 0
@@ -104,7 +104,7 @@ class Epub(private val file: File) {
             when {
                 tag == "br" -> { trimEnd(); if (line.isNotEmpty()) line.append('\n') }
                 tag == "hr" -> add(Block(end, Block.Kind.BREAK, ""))
-                tag == "img" || tag == "image" -> { flush(); (n.attr("src").ifEmpty { n.attr("xlink:href") }.ifEmpty { n.attr("href") }).takeIf { it.isNotEmpty() && ':' !in it }?.let { add(Block(end, Block.Kind.PICTURE, n.attr("alt").trim(), image = join(path, it))) } }
+                tag == "img" || tag == "image" -> { flush(); find(n)?.let { add(Block(end, Block.Kind.PICTURE, n.attr("alt").trim(), image = it)) } }
                 own -> {
                     val before = kind
                     if (tag.length == 2 && tag[0] == 'h') kind = Block.Kind.HEADING else if (tag == "blockquote") kind = Block.Kind.QUOTE
@@ -144,21 +144,34 @@ class Epub(private val file: File) {
         private fun Block.piece(from: Int, to: Int) = Block(at + from, kind, text.substring(from, to).let { if (it.endsWith('\n')) it.dropLast(1) + ' ' else it }, styles.mapNotNull { x -> Styled(maxOf(x.from, from) - from, minOf(x.to, to) - from, x.look).takeIf { it.from < it.to } })
     }
 
-    private companion object {
-        const val MOST = 4000
-        val FONTS = listOf(".ttf", ".otf", ".woff", ".woff2")
-        val SKIP = setOf("script", "style", "head", "template", "audio", "video", "iframe", "object", "rp", "rt", "math")
-        val OWN_LINE = setOf("p", "div", "section", "article", "header", "footer", "aside", "main", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "li", "dl", "dt", "dd", "table", "tr", "figure", "figcaption", "pre", "nav", "address", "center")
+    companion object {
+        /** A chapter as a site has it, at [address]. Its pictures keep their whole address, or are in the text themselves. */
+        fun chapter(html: String, address: String, title: String): BookText {
+            val out = ArrayList<Block>(); val page = Jsoup.parse(html, address)
+            Collector(out, address, HashMap()) { n ->
+                // Many sites load pictures late, and have the real address somewhere else.
+                listOf("data-src", "data-lazy-src", "data-original", "src").firstNotNullOfOrNull { a -> n.attr(a).trim().takeIf { it.startsWith("data:image/") && a == "src" } ?: n.absUrl(a).takeIf { it.startsWith("http") } }
+            }.walk(page.body())
+            fun bare(s: String) = s.lowercase().filter(Char::isLetterOrDigit)
+            val named = bare(title); val head = out.take(3).filter { it.image == null }.joinToString("") { bare(it.text) }
+            val all = if (named.isEmpty() || out.isEmpty() || named in head || out.first().kind == Block.Kind.HEADING) out else ArrayList<Block>().also { l -> val h = Block(0, Block.Kind.HEADING, title); l += h; out.mapTo(l) { it.copy(at = it.at + h.length) } }
+            return BookText(title, null, null, if (all.isEmpty()) emptyList() else listOf(Chapter(title, 0, all.last().let { it.at + it.length })), all)
+        }
+
+        private const val MOST = 4000
+        private val FONTS = listOf(".ttf", ".otf", ".woff", ".woff2")
+        private val SKIP = setOf("script", "style", "head", "template", "audio", "video", "iframe", "object", "rp", "rt", "math")
+        private val OWN_LINE = setOf("p", "div", "section", "article", "header", "footer", "aside", "main", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "li", "dl", "dt", "dd", "table", "tr", "figure", "figcaption", "pre", "nav", "address", "center")
 
         /** Where [href] leads, seen from the file at [from]. */
-        fun join(from: String, href: String, mark: Boolean = false): String {
+        private fun join(from: String, href: String, mark: Boolean = false): String {
             val path = runCatching { URLDecoder.decode(href.substringBefore('#').replace("+", "%2B"), "UTF-8") }.getOrDefault(href.substringBefore('#'))
             val out = ArrayList(from.split('/').dropLast(1))
             if (path.isEmpty()) out += from.substringAfterLast('/')
             for (p in path.split('/')) when (p) { "", "." -> Unit; ".." -> out.removeLastOrNull(); else -> out += p }
             return out.joinToString("/") + if (mark && '#' in href) "#" + href.substringAfter('#') else ""
         }
-        fun java.io.InputStream.readNBytesOf(most: Int): ByteArray {
+        private fun java.io.InputStream.readNBytesOf(most: Int): ByteArray {
             val out = java.io.ByteArrayOutputStream(); val buffer = ByteArray(64 * 1024)
             while (out.size() < most) { val n = read(buffer, 0, minOf(buffer.size, most - out.size())); if (n < 0) break; out.write(buffer, 0, n) }
             return out.toByteArray()

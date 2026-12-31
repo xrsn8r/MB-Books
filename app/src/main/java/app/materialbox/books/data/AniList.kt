@@ -96,10 +96,10 @@ class AniList(dir: File, private val works: Works, private val reads: Reads, pri
     fun request() { wake.trySend(Unit) }
     private fun signedIn(k: Kept) = k.token != null && !k.over && k.until > now()
 
-    /** The series you've started, with the highest volume and chapter you finished. */
+    /** The series you've started, with the highest volume and chapter you finished. Sites count the chapters of novels in their own ways, so those aren't told. */
     private fun far(books: List<Book>, all: List<Followed>): Map<String, Pair<Double, Int>> {
         val by = books.filter { it.info.code != null }.groupBy { it.info.workId }
-        return all.mapNotNull { f -> val mine = by[f.work.id].orEmpty().filter { it.shelf != ShelfKind.WANT }; val c = f.chapters; if (mine.isEmpty() && (c == null || c.opened == 0L)) null else f.work.id to ((mine.filter { it.shelf == ShelfKind.FINISHED }.maxOfOrNull { it.info.volume ?: 0.0 } ?: 0.0) to (c?.top ?: 0.0).toInt()) }.toMap()
+        return all.mapNotNull { f -> val mine = by[f.work.id].orEmpty().filter { it.shelf != ShelfKind.WANT }; val c = f.chapters; if (mine.isEmpty() && (c == null || c.opened == 0L)) null else f.work.id to ((mine.filter { it.shelf == ShelfKind.FINISHED }.maxOfOrNull { it.info.volume ?: 0.0 } ?: 0.0) to if (f.work.print == Print.NOVEL) 0 else (c?.top ?: 0.0).toInt()) }.toMap()
     }
 
     /** Sends what's new. */

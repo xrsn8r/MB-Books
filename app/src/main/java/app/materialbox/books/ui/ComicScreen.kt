@@ -80,7 +80,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.materialbox.books.data.Book
 import app.materialbox.books.data.Way
-import app.materialbox.books.details.numberText
+import app.materialbox.books.details.Print
+import app.materialbox.books.details.workId
 import app.materialbox.books.details.volume
 import app.materialbox.books.details.workId
 import app.materialbox.books.manga.Leaves
@@ -130,6 +131,12 @@ fun ComicScreen(book: Book, onBack: () -> Unit) {
 /** Reads a chapter at a site, and then the next one. */
 @Composable
 fun ChapterScreen(work: String, first: String, onBack: () -> Unit) {
+    val app = LocalAppContainer.current; val all by app.reads.kept.collectAsLive()
+    when (all?.works?.firstOrNull { it.work.id == work }?.work?.print) { Print.NOVEL -> NovelScreen(work, first, onBack); Print.MANGA -> MangaChapter(work, first, onBack); null -> Box(Modifier.fillMaxSize().background(Color.Black)) }
+}
+
+@Composable
+private fun MangaChapter(work: String, first: String, onBack: () -> Unit) {
     val app = LocalAppContainer.current; val go = LocalGo.current; var at by rememberSaveable { mutableStateOf(first) }; var tries by remember { mutableIntStateOf(0) }
     val kept by app.reads.kept.collectAsLive(); val lists by app.chapters.state.collectAsLive(); val f = kept?.works?.firstOrNull { it.work.id == work }; val all = lists?.by?.get(work)?.all.orEmpty(); val c = all.firstOrNull { it.key == at }
     var open by remember { mutableStateOf<Result<Shown>?>(null) }

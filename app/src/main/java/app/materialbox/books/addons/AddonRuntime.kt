@@ -32,6 +32,7 @@ import okio.ByteString.Companion.toByteString
 interface AddonMemory {
     fun get(key: String): String?
     fun set(key: String, value: String?)
+    fun keys(): List<String> = emptyList()
 }
 
 class AddonException(message: String) : IOException(message)
@@ -40,8 +41,9 @@ class AddonException(message: String) : IOException(message)
  * Runs an addon in the format of the Cinder reader: a JavaScript program that gives an object to `__cinderExport`.
  * It lives in an engine of its own with nothing in it but the language and `cinder`, so it can't see the phone, your
  * library or other addons. Every question gets a fresh engine, a limit on memory, and [PATIENCE_MS] to answer.
+ * Plugins for other readers run in it too, with the [libraries] that those expect.
  */
-class AddonRuntime internal constructor(private val web: AddonWeb) {
+class AddonRuntime internal constructor(private val web: AddonWeb, /** What it's called in messages. */ private val kind: String = "addon", private val libraries: (() -> String)? = null) {
     private val json = Json { ignoreUnknownKeys = true }
 
     /** Calls [function] of the addon in [script]; null when it has none by that name. [args] are JSON. */
@@ -52,7 +54,7 @@ class AddonRuntime internal constructor(private val web: AddonWeb) {
         try {
             val answer = try {
                 withTimeout(patienceMs) { withContext(own) { ask(own, script, memory, function, args.toList()) } }
-            } catch (e: TimeoutCancellationException) { throw AddonException("This addon took too long to answer") }
+            } catch (e: TimeoutCancellationException) { throw AddonException("This $kind took too long to answer") }
             val error = (answer["error"] as? JsonPrimitive)?.contentOrNull
             if (error != null) throw AddonException(error.take(300))
             return answer["value"]?.takeIf { it !is JsonNull }
@@ -69,8 +71,9 @@ class AddonRuntime internal constructor(private val web: AddonWeb) {
         engine.function("__base64") { a -> if (a[1] == true) (a[0] as String).toByteArray(Charsets.ISO_8859_1).toByteString().base64() else (a[0] as String).decodeBase64()?.toByteArray()?.toString(Charsets.ISO_8859_1) }
         engine.function("__store") { a ->
             val key = a[1] as String
-            when (a[0]) { "get" -> memory.get(key); "set" -> { memory.set(key, a[2] as? String); null }; else -> { memory.set(key, null); null } }
+            when (a[0]) { "get" -> memory.get(key); "set" -> { memory.set(key, a[2] as? String); null }; "keys" -> JsonArray(memory.keys().filter { it.startsWith(key) }.map(::JsonPrimitive)).toString(); else -> { memory.set(key, null); null } }
         }
+        engine.function("__decode") { a -> (a[0] as String).decodeBase64()?.toByteArray()?.toString(runCatching { charset(a[1] as String) }.getOrDefault(Charsets.UTF_8))?.removePrefix("\uFEFF") }
         engine.asyncFunction("__sleep") { a -> delay((a[0] as Number).toLong().coerceIn(0, 60_000)); null }
         engine.asyncFunction("__fetch") { a ->
             // A problem goes back as an answer, so the addon can try something else.
@@ -78,11 +81,12 @@ class AddonRuntime internal constructor(private val web: AddonWeb) {
         }
         val running: Job = launch {
             try {
-                engine.evaluate<Any?>(SETUP, "setup.js")
+                engine.evaluate<Any?>("globalThis.__more = ${libraries != null};", "more.js"); engine.evaluate<Any?>(SETUP, "setup.js")
+                libraries?.let { engine.evaluate<Any?>(it(), "libraries.js") }
                 engine.evaluate<Any?>("(function(){\n$script\n})();", "addon.js")
                 engine.evaluate<Any?>("__call(${JsonPrimitive(function)}, ${JsonPrimitive(JsonArray(args).toString())});", "call.js")
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) {
-                done.complete(JsonObject(mapOf("error" to JsonPrimitive("This addon doesn't work: ${e.message?.lineSequence()?.firstOrNull()}"))).toString())
+                done.complete(JsonObject(mapOf("error" to JsonPrimitive("This $kind doesn't work: ${e.message?.lineSequence()?.firstOrNull()}"))).toString())
             }
         }
         try { json.parseToJsonElement(done.await()).jsonObject } finally { withContext(NonCancellable) { running.cancelAndJoin(); engine.close() } }
@@ -124,8 +128,8 @@ class AddonRuntime internal constructor(private val web: AddonWeb) {
         /** What an addon finds when it starts. */
         private val SETUP = """
 (function (g) {
-  const done = g.__done, page = g.__page, parts = g.__url, b64 = g.__base64, store = g.__store, sleep = g.__sleep, get = g.__fetch;
-  for (const n of ["__done", "__page", "__url", "__base64", "__store", "__sleep", "__fetch"]) delete g[n];
+  const done = g.__done, page = g.__page, parts = g.__url, b64 = g.__base64, store = g.__store, sleep = g.__sleep, get = g.__fetch, decode = g.__decode, more = g.__more;
+  for (const n of ["__done", "__page", "__url", "__base64", "__store", "__sleep", "__fetch", "__decode", "__more"]) delete g[n];
   const list = s => s ? s.split(",").map(n => new Page(Number(n))) : [];
   class Page {
     constructor(n) { Object.defineProperty(this, "_n", { value: n }); }
@@ -208,11 +212,12 @@ class AddonRuntime internal constructor(private val web: AddonWeb) {
     extractJsonLd: s => new Page(page("html", text(s))).querySelectorAll('script[type="application/ld+json"]').map(e => { try { return JSON.parse(e.html()); } catch (x) { return null; } }).filter(Boolean),
     store: box("s:"), secureStore: box("s:"), features: {}, log: quiet, warn: quiet, error: quiet,
   };
+  if (more) g.__kit = { load, store, base64: b64, decode };
   g.module = { exports: {} }; g.exports = g.module.exports; g.__cinderExport = undefined;
   g.__call = async (name, args) => {
     let out;
     try {
-      const m = g.module.exports, addon = g.__cinderExport || m.default || m;
+      const m = g.module.exports, given = g.__cinderExport || m.default || m, addon = g.__wrap ? g.__wrap(given) : given;
       const f = addon && addon[name];
       let v = name === "about" ? addon : typeof f === "function" ? await f.apply(addon, JSON.parse(args)) : null;
       if (v && typeof v[Symbol.asyncIterator] === "function") { const all = []; for await (const x of v) all.push(...(Array.isArray(x) ? x : [x])); v = all; }

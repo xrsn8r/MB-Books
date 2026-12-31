@@ -109,7 +109,7 @@ fun AddonsScreen(onBack: () -> Unit) {
                 }
             }
         }
-        item { GlassCard(Modifier.padding(horizontal = 18.dp).padding(top = 22.dp)) { Line("Manga extensions", "Read chapters from sites, with extensions made for Mihon", onClick = go.extensions) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = quiet) } } }
+        item { GlassCard(Modifier.padding(horizontal = 18.dp).padding(top = 22.dp)) { Line("Manga extensions", "Read chapters from sites, with extensions made for Mihon", onClick = go.extensions) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = quiet) }; CardLine(); Line("Light novel plugins", "Read chapters from sites, with plugins made for LNReader", onClick = go.plugins) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = quiet) } } }
         item {
             SmallHeading("Book details come from", Modifier.padding(top = 24.dp, bottom = 10.dp))
             GlassCard(Modifier.padding(horizontal = 18.dp)) {

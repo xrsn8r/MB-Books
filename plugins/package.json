@@ -1,0 +1,8 @@
+{
+  "name": "mb-books-novels",
+  "private": true,
+  "description": "The libraries that plugins made for LNReader expect, as one file for the app.",
+  "scripts": { "build": "esbuild libraries.js --bundle --minify --format=iife --platform=browser --target=es2020 --charset=utf8 --legal-comments=none --outfile=../app/src/main/assets/novels.js" },
+  "dependencies": { "@noble/ciphers": "2.0.1", "cheerio": "1.1.2", "dayjs": "1.11.18", "domhandler": "5.0.3", "htmlparser2": "10.0.0", "protobufjs": "7.5.4" },
+  "devDependencies": { "esbuild": "0.25.10" }
+}

@@ -9,7 +9,8 @@ A reader for books, manga and light novels, and an audiobook player, for Android
 - **Android Auto:** go on with a book where you stopped, choose another or jump to a chapter, also by voice. The skip buttons on the steering wheel move 30 seconds. It needs [one setting](#android-auto) first.
 - **Manga and light novels:** a page of their own, apart from your other books. Follow a series, see its volumes and go on with the next one. Manga opens from CBZ files: right to left, left to right or as one long strip, remembered for each series, with zoom, and two pages side by side when you turn the phone. Its pages flip too, in the direction you read. Details come from [AniList](https://anilist.co) and [RanobeDB](https://ranobedb.org), whose data is under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/).
 - **Manga by the chapter:** add a repository of [Mihon](https://mihon.app) extensions under **Settings → Addons → Manga extensions**, open a manga and choose **Chapters**. The app looks for it on the sites your extensions know, you pick one once, and from then on its chapters open in the same reader, one after the other. The app comes with no extensions and no repositories. See [Extensions](#extensions).
-- **AniList:** sign in under **Settings → AniList**, and the manga and light novels you read are marked there as being read or completed, with the volume or chapter you're at. It only goes that way: AniList changes nothing in the app, and counts there never go down. The sign-in is locked to your phone, and isn't in backups or the sync. Sign in on each device you read on.
+- **Light novels by the chapter:** the same with plugins made for [LNReader](https://github.com/LNReader/lnreader-plugins), under **Settings → Addons → Light novel plugins**. Chapters open in the reader your books use, with the same page, font and page turn, and lead on to the next one. The app comes with no plugins and no lists. See [Light novel plugins](#light-novel-plugins).
+- **AniList:** sign in under **Settings → AniList**, and the manga and light novels you read are marked there as being read or completed, with the volume or chapter you're at (for light novels only the volume, as every site counts their chapters its own way). It only goes that way: AniList changes nothing in the app, and counts there never go down. The sign-in is locked to your phone, and isn't in backups or the sync. Sign in on each device you read on.
 - **Both together:** with the text and the audiobook of the same book, **Listen from here** and **Read here** take you to the same chapter, at roughly the same spot.
 - **Your own files:** add EPUB and CBZ files and audiobooks (M4B, MP3 and others, also in a ZIP) from your phone, or open an EPUB from another app.
 - **Addons:** paste a repository link under **Settings → Addons**. Addons in the [Cinder format](https://github.com/TrexxyMon/Cinder-Extensions) can look for copies of a book. The app comes with none. One that works with OPDS connects it to your own book server. They run closed off from your phone, your files and the other addons, so a few that need Cinder's own browser don't work. Addons are made by others, and what they find is up to them: only get books you have the right to.
@@ -53,13 +54,26 @@ Mihon extensions are small Android apps made by others. Unlike addons, they can'
 
 With **Through your server** on (**Settings → Addons → Manga extensions**), everything extensions load goes through your own [MaterialBox server](https://github.com/xrsn8r/MaterialBox/tree/main/server) (1.22.0 or later): searches, covers, pages, and the sites themselves when they open in the app. Your internet provider sees a connection to your server, and not which sites you visit. It needs **Sync**, and is off until you turn it on, on each device.
 
-- **Check that it works**, right below the switch and under **Settings → Extensions through your server**, tries your server, the address that sites see, and FlareSolverr. It opens a page of Cloudflare's for that, which tells your address.
+- **Check that it works**, right below the switch and under **Settings → Sites through your server**, tries your server, the address that sites see, and FlareSolverr. It opens a page of Cloudflare's for that, which tells your address.
 - If the server can't be reached, nothing loads. It never goes back to the direct way by itself.
-- It covers what extensions do in this app. Your browser, other apps, addons and downloads through TorBox go their usual way.
+- It covers what extensions and light novel plugins do in this app. Your browser, other apps, addons and downloads through TorBox go their usual way.
 - The sites, and whoever hosts your server, see your server's address instead of yours. Some sites don't let servers in.
 - Your server can also run [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr), which passes many "I am human" checks for you. [How to turn it on](https://github.com/xrsn8r/MaterialBox/blob/main/server/README.md#human-checks-for-mb-books). A pass only counts for the address that earned it, so it's only used while **Through your server** is on.
 
 The interface that extensions expect comes from Mihon, under the Apache License 2.0; see [mihon/README.md](mihon/README.md).
+
+## Light novel plugins
+
+Plugins are small scripts made by others, each for one site. Unlike Mihon's extensions they run closed off, the way addons do: a plugin can load pages from the internet and keep its own settings, and sees nothing of your phone, your files, your sign-ins or other plugins.
+
+- Paste the link of a plugin list (a file called `plugins.min.json`), or the GitHub page of a project that's set up like LNReader's. Then add the ones you want.
+- Those at the top of your list are asked first. **Update all** is in the menu at the top.
+- Chapters you've opened, with their pictures, are kept for a while, and the next one is loaded while you read.
+- **Through your server** and the human checks work for them as well. The switch is the same one.
+- Plugins, their lists and their settings stay on each device. Which site you read a novel on, and which chapters you've read, are synced and backed up.
+- What a plugin finds is up to the people who made it: only read what you have the right to.
+
+The libraries that plugins expect are built into the app from [plugins](plugins); their licences are in [licenses/novels.txt](licenses/novels.txt).
 
 ## Android Auto
 
