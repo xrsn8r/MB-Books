@@ -12,4 +12,4 @@ give("harbour.wav", "audio/x-wav"); find("Listen", 20); shot("glass-book"); tap(
 if any("allow" in (n.get("resource-id") or "") for n in nodes()): adb("shell", "input", "keyevent", "BACK"); time.sleep(2)
 find("Next chapter"); shot("glass-player")
 for name, inside in (("1×", "Reading speed"), ("Sleep timer", "Off"), ("Chapters", None), ("More for this audiobook", "About this book")): tap(name, inside, "glass-" + re.sub(r"\W+", "-", name.lower()), front=True); back(); find("Forward 30 seconds")
-tap("Pause"); shot("glass-paused"); tap("Close"); time.sleep(1); shot("glass-mini"); print("The Liquid glass style works")
+tap("Pause", front=True); find("Play", front=True); shot("glass-paused"); tap("Close"); time.sleep(1); shot("glass-mini"); print("The Liquid glass style works")
