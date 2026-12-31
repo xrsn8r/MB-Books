@@ -16,6 +16,6 @@ tap("Settings"); row("Addons"); tap("Addons", "Light novel plugins"); tap("Light
 adb("shell", "input", "tap", str(x), str(y)); time.sleep(1); adb("shell", "input", "text", "http://127.0.0.1:8097/plugins.min.json"); time.sleep(1)
 tap("Add", "Tidewater", "plugins-list"); tap("Add", "Added", "plugin-added"); back()
 if b"mInputShown=true" in adb("shell", "dumpsys", "input_method"): back()
-tap("Settings of Tidewater", "Works with cheerio 1970", "plugin-settings"); back(); back(); back()
+row("Tidewater"); tap("Settings of Tidewater", "Works with cheerio 1970", "plugin-settings"); back(); back(); back()
 if pid() != start: died("adding a plugin")
 print("Started a plugin for light novels")

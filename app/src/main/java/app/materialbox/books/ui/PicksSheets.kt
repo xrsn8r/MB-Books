@@ -71,6 +71,7 @@ private fun KeySheet(p: Prefs, onChoose: () -> Unit, onClose: () -> Unit) = Glas
         Spacer(Modifier.height(18.dp))
         if (p.aiKey == null) GlassField(typed, { typed = it; problem = null }, "Paste your key", "Save", secret = true, busy = busy) { busy = true; scope.launch { attempt { app.picks.useKey(typed) }.onSuccess { onChoose() }.onFailure { problem = it.message }; busy = false } }
         else GlassCard(Modifier.padding(horizontal = 18.dp)) { Line("Model", p.aiModel?.let { "${it.name} · ${it.priceLabel}" } ?: "Choose one to get started", onClick = onChoose) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = quiet) } }
+        if (p.aiKey == null) Box(Modifier.padding(horizontal = 18.dp)) { SharedKey(onChoose) }
         problem?.let { Text(it, Modifier.padding(28.dp, 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
         Row(Modifier.padding(18.dp, 18.dp)) { if (p.aiKey == null) PillButton("Get a key", null) { links.openUri(OpenRouter.KEYS_URL) } else PillButton(if (shared) "Remove key everywhere" else "Remove key", null) { app.scope.launch { app.picks.removeKey() }; close() } }
         Text(Picks.PRIVACY + if (shared) " The key is shared with MaterialBox through your sync server." else " The key stays on this phone.", Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)

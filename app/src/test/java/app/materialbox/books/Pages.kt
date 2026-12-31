@@ -83,7 +83,7 @@ abstract class Pages {
                 at == "/box/torrents/mylist" -> listOf("Night Ferry", "Low Water", "The Far Shore", "Paper Boats", "Kites over Moss").mapIndexed { i, t -> """{"id":$i,"name":"Tide Books 1-5/Tide ${i + 1} - $t.m4b","size":${900 + i * 70}000000}""" }.joinToString(",", """{"success":true,"data":{"id":7,"cached":true,"files":[""", "]}}").toByteArray()
                 at == "/sparql" -> {
                     val q = java.net.URLDecoder.decode(x.requestBody.readBytes().decodeToString(), "UTF-8"); fun row(vararg v: Pair<String, String>) = v.joinToString(",", "{", "}") { (k, t) -> """"$k":{"value":"$t"}""" }
-                    (if (!series) emptyList() else if ("?t ?aLabel" in q) harbour.filter { "\"$it\"" in q }.map { row("t" to it, "aLabel" to "Ivy Lane", "s" to "/Q1", "sLabel" to "The Harbour", "n" to "${harbour.indexOf(it) + 1}") }
+                    (if ("wdt:P345 \"tt1\"" in q) listOf(row("b" to "/Q5", "bLabel" to "Kites", "aLabel" to "Ivy Lane", "kLabel" to "novel")) else if (!series) emptyList() else if ("?t ?aLabel" in q) harbour.filter { "\"$it\"" in q }.map { row("t" to it, "aLabel" to "Ivy Lane", "s" to "/Q1", "sLabel" to "The Harbour", "n" to "${harbour.indexOf(it) + 1}") }
                     else if ("wd:Q1" in q) harbour.mapIndexed { i, t -> row("b" to "$i", "bLabel" to t, "n" to "${i + 1}", "aLabel" to "Ivy Lane", "d" to if (i == 5) "2999-01-01T00:00:00Z" else "19${20 + i}-01-01T00:00:00Z") } else emptyList()).joinToString(",", """{"results":{"bindings":[""", "]}}").toByteArray()
                 }
                 at == "/repo.json" -> """{"name":"My shelves","extensions":[${addon("text", "My server", "\"ebook\"")},${addon("both", "Archive shelf", "\"ebook\",\"audiobook\"")}]}""".toByteArray()

@@ -141,6 +141,7 @@ class SyncedSettings(private val prefs: Store<Prefs>) : Synced {
         "reading" to One(Reading.serializer(), { it.reading }) { r -> copy(reading = r.copy(size = r.size.coerceIn(12, 40), spacing = r.spacing.coerceIn(1f, 2.5f))) },
         "speed" to One(Float.serializer(), { it.speed }) { copy(speed = it.coerceIn(0.5f, 3.5f)) },
         "likes" to One(String.serializer(), { it.likes }) { copy(likes = it.take(400)) },
+        "aiFamily" to One(Boolean.serializer(), { it.aiFamily }) { copy(aiFamily = it) },
         "aiAuto" to One(Boolean.serializer(), { it.aiAuto }) { copy(aiAuto = it) },
         "languages" to One(Languages.serializer(), { it.languages }) { copy(languages = it) },
         GOOGLE to One(String.serializer(), { it.googleKey }) { copy(googleKey = it) },

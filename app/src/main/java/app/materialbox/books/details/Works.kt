@@ -128,10 +128,13 @@ class Works(http: OkHttpClient, private val anilist: String = "https://graphql.a
         }
     }
 
-    private fun page(answer: JsonObject, name: String, print: Print) = ((answer[name] as? JsonObject)?.get("media") as? JsonArray).orEmpty().mapNotNull { e ->
-        val o = e as? JsonObject ?: return@mapNotNull null; val id = o.number("id")?.toInt() ?: return@mapNotNull null; val t = o["title"] as? JsonObject; val romaji = t?.text("romaji"); val title = t?.text("english") ?: romaji ?: return@mapNotNull null
+    private fun page(answer: JsonObject, name: String, print: Print) = ((answer[name] as? JsonObject)?.get("media") as? JsonArray).orEmpty().mapNotNull { e -> (e as? JsonObject)?.let { work(it, print) } }
+
+    /** One as AniList tells it, asked for with [MEDIA]. */
+    internal fun work(o: JsonObject, print: Print): Work? {
+        val id = o.number("id")?.toInt() ?: return null; val t = o["title"] as? JsonObject; val romaji = t?.text("romaji"); val title = t?.text("english") ?: romaji ?: return null
         val staff = ((o["staff"] as? JsonObject)?.get("edges") as? JsonArray).orEmpty().mapNotNull { x -> (x as? JsonObject)?.let { it.text("role").orEmpty() to (((it["node"] as? JsonObject)?.get("name") as? JsonObject)?.text("full") ?: return@mapNotNull null) } }
-        Work("${print.name.lowercase()}|al:$id", print, title, romaji.takeIf { it != title }, (staff.firstOrNull { it.first.startsWith("Story") || it.first.startsWith("Original") } ?: staff.firstOrNull { "Art" in it.first })?.second, (o["startDate"] as? JsonObject)?.number("year")?.toInt(),
+        return Work("${print.name.lowercase()}|al:$id", print, title, romaji.takeIf { it != title }, (staff.firstOrNull { it.first.startsWith("Story") || it.first.startsWith("Original") } ?: staff.firstOrNull { "Art" in it.first })?.second, (o["startDate"] as? JsonObject)?.number("year")?.toInt(),
             o.text("description")?.let(Details::prose), (o["coverImage"] as? JsonObject)?.text("extraLarge"), o.number("averageScore")?.let { it / 10.0 }, o.number("volumes")?.toInt(), o.text("status") == "RELEASING", (o["genres"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.take(4), o.text("countryOfOrigin"), id)
     }
 
@@ -174,7 +177,7 @@ class Works(http: OkHttpClient, private val anilist: String = "https://graphql.a
         }
     }
 
-    private companion object {
+    internal companion object {
         const val PAUSE_MS = 700L
         const val MEDIA = "id title{english romaji} volumes status averageScore countryOfOrigin description(asHtml:false) startDate{year} coverImage{extraLarge} genres staff(perPage:4,sort:RELEVANCE){edges{role node{name{full}}}}"
     }

@@ -65,7 +65,7 @@ fun SyncSheet(onClose: () -> Unit) = GlassSheet(onClose, full = true) {
     val app = LocalAppContainer.current; val s by app.sync.state.collectAsLive()
     SheetTitle(when { !s.signedIn -> "Sync"; s.profile == null -> "Who's reading?"; s.locked -> "Your books are locked"; else -> "Sync" })
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        when { !s.signedIn -> SignIn(s); s.profile == null -> ChooseProfile(); s.locked -> Locked(); else -> Synced(s) }
+        when { !s.signedIn -> { ContinueWithAccount(); SignIn(s) } s.profile == null -> ChooseProfile(); s.locked -> Locked(); else -> Synced(s) }
     }
 }
 

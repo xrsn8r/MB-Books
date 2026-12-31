@@ -12,6 +12,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- The in-app updater installs signed releases from GitHub through Android's own installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- My other apps on the same phone. -->
+    <queries>
+        <package android:name="app.materialbox" />
+        <package android:name="app.materialbox.music" />
+    </queries>
 
     <!-- Plain http is allowed for servers at home, which rarely have anything else. The app's own services all use https.
          No backup: it would copy the TorBox sign-in and your keys off the phone. -->
@@ -51,12 +56,24 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="mbbooks" android:host="anilist" />
             </intent-filter>
+            <!-- The book of a film or show in MaterialBox. -->
+            <intent-filter>
+                <action android:name="app.materialbox.family.OPEN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <!-- "Play … on MB Books", said to the phone's assistant. -->
             <intent-filter>
                 <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- What MaterialBox and MB Music may ask. It checks who they are (materialbox/common/family). -->
+        <provider
+            android:name="app.materialbox.common.FamilyProvider"
+            android:authorities="${applicationId}.family"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
 
         <activity android:name=".CrashActivity" android:exported="false" android:theme="@android:style/Theme.DeviceDefault.DayNight" />
 

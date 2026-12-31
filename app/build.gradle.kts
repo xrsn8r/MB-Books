@@ -76,14 +76,14 @@ android {
     }
 
     // Code all my apps use, from MaterialBox's repository (materialbox/common/README.md).
-    for (part in listOf("core", "updates", "ui", "glass", "pages", "android", "liquid", "cover", "sync", "car")) sourceSets["main"].kotlin.directories.add("../materialbox/common/$part")
+    for (part in listOf("core", "updates", "ui", "glass", "pages", "android", "liquid", "cover", "sync", "car", "family")) sourceSets["main"].kotlin.directories.add("../materialbox/common/$part")
     // The made-up extension that scripts/try-app.py adds to the real app.
     sourceSets["test"].kotlin.directories.add("../testext/src/main/java")
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
         // Robolectric's graphics and media3's stand-in decoders crash when they share a process.
-        unitTests.all { it.forkEvery = 1; it.maxParallelForks = 3; it.systemProperty("robolectric.pixelCopyRenderMode", "hardware") }
+        unitTests.all { it.forkEvery = 1; it.maxParallelForks = 2; it.systemProperty("robolectric.pixelCopyRenderMode", "hardware") }
     }
 
     packaging {

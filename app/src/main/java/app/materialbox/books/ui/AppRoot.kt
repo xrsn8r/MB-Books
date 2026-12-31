@@ -2,6 +2,8 @@
 
 package app.materialbox.books.ui
 
+import app.materialbox.books.details.Origin
+import app.materialbox.books.details.Print
 import app.materialbox.common.GlassPage
 import app.materialbox.common.LiquidDock
 import app.materialbox.common.LiquidDockMargin
@@ -164,6 +166,13 @@ fun AppRoot() {
     }
     LaunchedEffect(Unit) { app.news.collect { said = it; delay(3500); if (said == it) said = null } }
     LaunchedEffect(Unit) { app.listening.connect(); app.opened.collect { uri -> go.say("Adding…") { val b = app.scope.async { app.import(listOf(uri)) }.await(); go.book(b.info); "Added ${b.info.title}" } } }
+    LaunchedEffect(Unit) {
+        app.asked.collect { (title, item) ->
+            sheet.close(); go.say("Looking for the book…") {
+                when (val o = app.scope.async { app.origins.find(title, item) }.await()) { is Origin.ABook -> { go.book(o.info); "The book of $title" }; is Origin.AWork -> { go.work(o.work); "The ${if (o.work.print == Print.NOVEL) "light novel" else "manga"} of $title" }; null -> { query = title; tab(1); "No book is known for it. Here's a search." } }
+            }
+        }
+    }
     val fetching by app.fetching.state.collectAsLive(); LaunchedEffect(fetching.isNotEmpty()) { if (fetching.isNotEmpty()) ask() }
     val at = tabOf(entry); val seeks = at == 1 || at == 3; val top = heard != null || seeks; val typing = seeks && WindowInsets.isImeVisible
     // In the Liquid glass style Search isn't among the tabs, and manga has its field once you ask for it.
@@ -208,6 +217,7 @@ fun AppRoot() {
                     DockSearch(if (at == 1) query else seek, { if (at == 1) query = it else seek = it }, { focus.clearFocus() }, heard?.let { h -> { BookCover(h.info, h.cover, Modifier.padding(end = 6.dp).height(42.dp).clickable(onClickLabel = "Open the player") { sheet.open() }, RoundedCornerShape(7.dp), spine = false) } }, if (at == 1) "Titles and authors" else "Manga and light novels")
                 }) else heard?.let { h -> { MiniPlayer(h, now, Modifier.dragsSheet(sheet, height)) { sheet.open() } } })
             }
+            OfferAccount()
             AnimatedVisibility(said != null, Modifier.align(Alignment.BottomCenter).padding(bottom = room + 26.dp), enter = fadeIn(), exit = fadeOut()) { var last by remember { mutableStateOf("") }; said?.let { last = it }; Box(Modifier.padding(horizontal = 24.dp).frosted(null, CircleShape).padding(22.dp, 13.dp)) { Text(last, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 2) } }
             if (sheet.shown && heard != null) {
                 Box(Modifier.fillMaxSize().graphicsLayer { translationY = (1f - sheet.open.value) * size.height; shape = RoundedCornerShape((36 * (1f - sheet.open.value)).dp); clip = true }.then(if (glass) Modifier.liquidSource(behind) else Modifier.sheetBackdrop(1f, always = true))) { CompositionLocalProvider(LocalLiquidApp provides behind.takeIf { glass }) { ListeningPage(heard, sheet, height) } }

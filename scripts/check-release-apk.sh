@@ -23,6 +23,8 @@ for cls in BooksApp MainActivity player.ListeningService player.FetchingService 
   if grep -qE "^C .*app\.materialbox\.books\.${cls//./\\.}$" <<< "$DEX"; then echo "class kept: $cls"
   else echo "::error::R8 removed or renamed $cls"; status=1; fi
 done
+if grep -qE "^C .*app\.materialbox\.common\.FamilyProvider$" <<< "$DEX"; then echo "class kept: FamilyProvider"
+else echo "::error::R8 removed or renamed FamilyProvider"; status=1; fi
 # The addons' engine is native code that calls back into these by name.
 if grep -qE "^C .*com\.dokar\.quickjs\.QuickJs$" <<< "$DEX"; then echo "class kept: QuickJs"
 else echo "::error::R8 removed or renamed the addon engine"; status=1; fi

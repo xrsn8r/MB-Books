@@ -69,11 +69,11 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(room: Dp) {
     val app = LocalAppContainer.current; val go = LocalGo.current; val saved by app.prefs.value.collectAsLive(); val p = saved ?: return
     val shelf by app.addons.state.collectAsLive(); val books by app.library.books.collectAsLive(); val update by app.updates.state.collectAsLive(); val synced by app.sync.state.collectAsLive(); val aniList by app.aniList.state.collectAsLive()
-    var asked by rememberSaveable { mutableStateOf<String?>(null) }
+    var asked by rememberSaveable { mutableStateOf<String?>(null) }; val hasFamily = remember { app.family.others.any(app.family::has) }
     val more: @Composable RowScope.() -> Unit = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = quiet) }
     Backdrop(books?.maxByOrNull { it.opened }?.cover, strength = 0.55f, until = 0.36f)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + pageTop(), bottom = room + 14.dp)) {
-        item { PageTitle("Settings", Modifier.heightIn(min = 48.dp)) }
+        item { PageTitle("Settings", Modifier.heightIn(min = 48.dp)) { FamilyFace() } }
         group("Books") {
             val on = shelf?.books.orEmpty().count { it.on }
             Line("Addons", if (on == 0) "Where copies of books come from" else "$on on", onClick = go.addons, end = more); CardLine()
@@ -86,6 +86,7 @@ fun SettingsScreen(room: Dp) {
         group("Recommendations") {
             Line("OpenRouter", if (p.aiKey == null) "Books suggested for you, by an AI model you choose" else p.aiModel?.let { "${it.name} · ${it.priceLabel}" } ?: "Choose a model to get started", onClick = { asked = "ai" }, end = more)
             if (p.aiKey != null) { CardLine(); Line("What you like", p.likes.ifBlank { "Say it in your own words, besides what's in your library" }, onClick = { asked = "likes" }, end = more); CardLine()
+                if (hasFamily) { Line("What you watch and play", "Titles from MaterialBox and artists from MB Music count as well. They're sent to OpenRouter too.") { Toggle(p.aiFamily, "What you watch and play") { on -> app.change { it.copy(aiFamily = on) } } }; CardLine() }
                 Line("Refresh by itself", "At most once a day, when your library has changed") { Toggle(p.aiAuto, "Refresh by itself") { on -> app.change { it.copy(aiAuto = on) } } } }
         }
         group("Your devices") {
