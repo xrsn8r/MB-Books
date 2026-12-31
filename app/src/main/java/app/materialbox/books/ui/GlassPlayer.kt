@@ -133,14 +133,18 @@ private fun Line(spot: Spot, speed: Float, does: PlayerDoes) = Column(Modifier.p
     }
 }
 
+/** All five always fit: on a narrow phone they're a little smaller. */
 @Composable
-private fun Buttons(now: Heard, does: PlayerDoes, height: Dp) = Row(Modifier.fillMaxWidth().height(height), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-    Sign(Icons.Rounded.SkipPrevious, "Previous chapter", 34.dp, Modifier.size(52.dp), Soft, does.before)
-    Sign(Icons.Rounded.Replay30, "Back 30 seconds", 44.dp, Modifier.size(64.dp)) { does.skip(-30_000) }
-    if (now.loading) Box(Modifier.size(84.dp).clip(CircleShape).clickable(role = Role.Button, onClick = does.toggle), Alignment.Center) { CircularProgressIndicator(Modifier.size(38.dp).semantics { contentDescription = "Loading" }, color = Color.White) }
-    else Sign(if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (now.playing) "Pause" else "Play", 72.dp, Modifier.size(84.dp), onClick = does.toggle)
-    Sign(Icons.Rounded.Forward30, "Forward 30 seconds", 44.dp, Modifier.size(64.dp)) { does.skip(30_000) }
-    Sign(Icons.Rounded.SkipNext, "Next chapter", 34.dp, Modifier.size(52.dp), Soft, does.after)
+private fun Buttons(now: Heard, does: PlayerDoes, height: Dp) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val k = (maxWidth / 316.dp).coerceAtMost(1f)
+    Row(Modifier.fillMaxWidth().height(height), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Sign(Icons.Rounded.SkipPrevious, "Previous chapter", 34.dp * k, Modifier.size(52.dp * k), Soft, does.before)
+        Sign(Icons.Rounded.Replay30, "Back 30 seconds", 44.dp * k, Modifier.size(64.dp * k)) { does.skip(-30_000) }
+        if (now.loading) Box(Modifier.size(84.dp * k).clip(CircleShape).clickable(role = Role.Button, onClick = does.toggle), Alignment.Center) { CircularProgressIndicator(Modifier.size(38.dp).semantics { contentDescription = "Loading" }, color = Color.White) }
+        else Sign(if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (now.playing) "Pause" else "Play", 72.dp * k, Modifier.size(84.dp * k), onClick = does.toggle)
+        Sign(Icons.Rounded.Forward30, "Forward 30 seconds", 44.dp * k, Modifier.size(64.dp * k)) { does.skip(30_000) }
+        Sign(Icons.Rounded.SkipNext, "Next chapter", 34.dp * k, Modifier.size(52.dp * k), Soft, does.after)
+    }
 }
 
 @Composable

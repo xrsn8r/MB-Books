@@ -87,6 +87,14 @@ class GlassTest : Pages() {
     @Test @Config(qualifiers = "w891dp-h411dp-xxhdpi") fun thePlayerSideways() { fill(); glass(); show(); play(); player(); compose.onNodeWithText("left in book", substring = true).assertExists(); shot("glass-player-wide") }
     @Test @Config(qualifiers = "w360dp-h600dp-xhdpi") fun thePlayerOnASmallPhone() { fill(); glass(); show(); play(); player(); compose.onNodeWithContentDescription("Read here").assertExists(); shot("glass-player-small") }
 
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi") fun allButtonsFitOnANarrowPhone() {
+        fill(); glass(); show(); play(); player(); shot("glass-player-narrow")
+        // The bar behind the player has some of the same buttons.
+        fun middle(name: String) = compose.onAllNodesWithContentDescription(name).fetchSemanticsNodes().maxBy { it.boundsInRoot.width }.boundsInRoot
+        val before = middle("Previous chapter"); val after = middle("Next chapter")
+        assertEquals(before.width, after.width, 1f); assertEquals("As far from one edge as from the other", before.left, 640 - after.right, 1f)
+    }
+
     @Test fun switchesInSettings() {
         fill(); show(); tap("Settings"); see("Liquid glass"); shot("style-material"); press("Liquid glass"); settle(20); assertEquals(AppStyle.GLASS, container.prefs.value.value!!.style); compose.onNodeWithText("Pure black").assertDoesNotExist(); shot("style-glass")
         tap("Show tabs"); tap("Library"); tap("Settings"); see("Liquid glass"); press("Material"); settle(20); assertEquals(AppStyle.MATERIAL, container.prefs.value.value!!.style); compose.onNodeWithText("Pure black").assertExists()
