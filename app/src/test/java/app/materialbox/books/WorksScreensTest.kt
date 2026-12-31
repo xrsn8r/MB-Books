@@ -65,11 +65,14 @@ class WorksScreensTest : Pages() {
     @Test fun readsFromRightToLeft() {
         fill(); keep(); show(); open(); shot("manga-page"); assertEquals(3, volume().readTo)
         compose.onAllNodes(isRoot()).onFirst().performTouchInput { swipeRight() }; settle(30); assertEquals(4, volume().readTo)
+        // Held halfway, the page bends to the right.
+        compose.onAllNodes(isRoot()).onFirst().performTouchInput { down(Offset(width * 0.08f, height * 0.8f)); for (i in 1..12) { advanceEventTime(30); moveTo(Offset(width * (0.08f + 0.04f * i), height * 0.8f)) } }; settle(4); shot("flip-manga")
+        compose.onAllNodes(isRoot()).onFirst().performTouchInput { for (i in 1..12) { advanceEventTime(30); moveTo(Offset(width * (0.56f - 0.04f * i), height * 0.8f)) }; advanceEventTime(300); up() }; settle(30); assertEquals("It fell back", 4, volume().readTo)
         // A tap at the left goes on, in the middle it shows the bar.
         compose.onAllNodes(isRoot()).onFirst().performTouchInput { click(Offset(width * 0.1f, height * 0.5f)) }; compose.mainClock.advanceTimeBy(500); settle(30); assertEquals(5, volume().readTo)
         page(6).performTouchInput { doubleClick() }; settle(20); shot("manga-zoom"); compose.onAllNodes(isRoot()).onFirst().performTouchInput { swipeRight(startX = width * 0.4f, endX = width * 0.6f) }; settle(20); assertEquals("Large pages move instead of turning", 5, volume().readTo)
         page(6).performTouchInput { doubleClick() }; settle(20); page(6).performTouchInput { click() }; compose.mainClock.advanceTimeBy(500); settle(20); compose.onNodeWithText("Page 6 of 9").assertExists(); shot("manga-bar")
-        tap("How pages turn"); shot("manga-ways", true); press("Left to right"); settle(30); assertEquals(Way.LEFT, container.reads.kept.value!!.works.first().way); compose.onAllNodes(isRoot()).onFirst().performTouchInput { swipeLeft() }; settle(30); assertEquals(6, volume().readTo)
+        tap("How pages turn"); shot("manga-ways", true); press("Slide"); assertEquals(false, container.prefs.value.value!!.reading.flip); press("Flip"); press("Left to right"); settle(30); assertEquals(Way.LEFT, container.reads.kept.value!!.works.first().way); compose.onAllNodes(isRoot()).onFirst().performTouchInput { swipeLeft() }; settle(30); assertEquals(6, volume().readTo)
         repeat(3) { compose.onAllNodes(isRoot()).onFirst().performTouchInput { swipeLeft() }; settle(30) }; compose.onNodeWithText("You finished Lantern Street, Vol. 2").assertExists(); compose.onNodeWithText("Lantern Street, Vol. 3").assertExists(); assertEquals(ShelfKind.FINISHED, volume().shelf); shot("manga-end", true)
     }
 

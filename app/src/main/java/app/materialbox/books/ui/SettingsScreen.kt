@@ -94,7 +94,7 @@ fun SettingsScreen(room: Dp) {
             Line("Backup", "Your library and settings in one file", onClick = { asked = "backup" }, end = more)
         }
         group("Reading and listening") {
-            Line("Pages", "${p.reading.paper.title} · ${p.reading.font.title} · ${if (p.reading.scroll) "scrolling" else "turning pages"}", onClick = { asked = "pages" }, end = more); CardLine()
+            Line("Pages", "${p.reading.paper.title} · ${p.reading.font.title} · ${p.reading.turn.title.lowercase()}", onClick = { asked = "pages" }, end = more); CardLine()
             Line("Speed for new audiobooks", speedText(p.speed), onClick = { asked = "speed" }, end = more)
         }
         group("Look") {

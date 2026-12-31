@@ -69,11 +69,15 @@ fun SheetTitle(text: String) = Text(text, Modifier.padding(horizontal = 24.dp).p
 fun Choice(text: String, about: String?, on: Boolean, onClick: () -> Unit) = Line(text, about, Modifier.padding(horizontal = 6.dp), onClick) { if (on) Icon(Icons.Rounded.Check, "Chosen", tint = MaterialTheme.colorScheme.primary) }
 
 /** How pages of books look. Used while reading, and in Settings. */
+/** How you get to the next page of a book. */
+enum class Turn(val title: String) { FLIP("Flip"), SLIDE("Slide"), SCROLL("Scroll") }
+val Reading.turn get() = if (scroll) Turn.SCROLL else if (flip && canFlip) Turn.FLIP else Turn.SLIDE
+
 @Composable
 fun PageSettings(r: Reading, onChange: ((Reading) -> Reading) -> Unit) = Column(Modifier.padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     Pills(Paper.entries.map { it to it.title }, r.paper) { p -> onChange { it.copy(paper = p) } }
     Pills(ReadingFont.entries.map { it to it.title }, r.font) { f -> onChange { it.copy(font = f) } }
-    Pills(listOf(false to "Turn pages", true to "Scroll"), r.scroll) { s -> onChange { it.copy(scroll = s) } }
+    Pills(Turn.entries.filter { it != Turn.FLIP || canFlip }.map { it to it.title }, r.turn) { t -> onChange { it.copy(scroll = t == Turn.SCROLL, flip = if (t == Turn.SCROLL) it.flip else t == Turn.FLIP) } }
     Stepper("Text size", "${r.size}", { onChange { it.copy(size = (it.size - 1).coerceAtLeast(13)) } }, { onChange { it.copy(size = (it.size + 1).coerceAtMost(34)) } })
     Stepper("Line spacing", "%.1f".format(r.spacing), { onChange { it.copy(spacing = ((it.spacing * 10 - 1).coerceAtLeast(12f)).toInt() / 10f) } }, { onChange { it.copy(spacing = ((it.spacing * 10 + 1.01f).coerceAtMost(22f)).toInt() / 10f) } })
 }
