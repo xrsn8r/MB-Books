@@ -21,7 +21,7 @@ A reader for books, manga and light novels, and an audiobook player, for Android
 - **Languages:** hide copies in languages you don't read, and choose the only ones audiobooks may be in, under **Settings → Languages**. Many addons don't say what a copy is in; those stay, below the ones that do, unless you hide them too.
 - **Recommendations:** with your own [OpenRouter](https://openrouter.ai) key, an AI model you choose suggests books on Home, each with a reason. Swipe to one, then add it to **Want to read** or turn it down. **Ask for a book** takes a wish in your own words. Only books that Google Books or Open Library know are shown. Each request sends the titles and authors in your library, the ones you turned down and what you write about your taste to OpenRouter and the model's maker. Nothing is sent without a key and a model.
 - **Book details** come from Google Books (with your own free API key), Apple's audiobooks and [Open Library](https://openlibrary.org). Drag them into the order you trust. They, and Wikidata for series, AniList and RanobeDB for manga and light novels, get the titles and authors you search for and the ones in your library, nothing else.
-- **Living cover:** every page takes its light from the cover of the book you're in.
+- **Two styles:** in **Material**, every page takes its light from the cover of the book you're in. **Liquid glass** (Settings → Look) has black pages, floating glass that bends what's behind it, and an audiobook player like the one of Apple Music: a large cover on its own slowly drifting colours. The glass needs Android 13; before that it's dark panes.
 
 What it can't do yet: open PDF, Kindle or CBR files, keep chapters for reading offline, or play an audiobook before it's downloaded.
 
@@ -82,4 +82,4 @@ git clone --recurse-submodules https://github.com/xrsn8r/MB-Books
 
 It needs JDK 21 and Android SDK 37. Code shared with the other apps comes from the `materialbox` submodule. [RELEASING.md](RELEASING.md) explains releases, and [docs/DESIGN.md](docs/DESIGN.md) how it looks and why.
 
-The reading font is [Literata](https://github.com/googlefonts/literata), under the [SIL Open Font License](licenses/Literata-OFL.txt).
+The reading font is [Literata](https://github.com/googlefonts/literata), under the [SIL Open Font License](licenses/Literata-OFL.txt). The Liquid glass style is set in [Inter](https://github.com/rsms/inter), under the [same license](licenses/Inter-OFL.txt), and its glass is drawn with [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) (Apache 2.0).

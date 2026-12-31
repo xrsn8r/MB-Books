@@ -80,7 +80,7 @@ fun WorksScreen(query: String, room: Dp) {
     LaunchedEffect(q, print) { val key = "$print $q"; if (key == asked && found?.isSuccess == true) return@LaunchedEffect; found = null; asked = ""; if (!typing) return@LaunchedEffect; delay(500); val answer = attempt { app.works.search(print, q) }; found = answer; asked = key }
     val pager = rememberPagerState { reading.size }; val lit = if (typing) found?.getOrNull()?.firstOrNull() else reading.getOrNull(pager.currentPage)?.work ?: sorted.firstOrNull()?.work ?: front?.now?.firstOrNull()
     Backdrop(lit?.cover, strength = 0.85f, until = 0.5f)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 18.dp, bottom = room + 10.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + pageTop(), bottom = room + 10.dp)) {
         item {
             PageTitle(if (print == Print.MANGA) "Manga" else "Light novels") { AddFiles(print) { RoundButton(Plus, "Add files from this phone", onClick = it) } }
             Pills(Print.entries.map { it to it.title }, print, Modifier.padding(top = 14.dp, bottom = 18.dp)) { print = it }

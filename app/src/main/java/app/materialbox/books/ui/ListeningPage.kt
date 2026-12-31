@@ -1,5 +1,6 @@
 package app.materialbox.books.ui
 
+import app.materialbox.common.LocalLiquidGlass
 import androidx.compose.foundation.shape.RoundedCornerShape
 import app.materialbox.books.data.ShelfKind
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -120,54 +121,62 @@ fun ListeningPage(book: Book, sheet: PlayerSheet, height: Float) {
     var held by remember { mutableStateOf<Float?>(null) }; var asked by remember { mutableStateOf<String?>(null) }
     val shownAt = held?.let { from + (it * length).toLong() } ?: at.coerceIn(from, to)
     val accent = rememberLook(book.cover)?.accent(LocalDarkTheme.current) ?: MaterialTheme.colorScheme.primary
-    Backdrop(book.cover, Modifier.dragsSheet(sheet, height), until = 0.75f)
-    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), contentAlignment = Alignment.TopCenter) {
-        val head: @Composable () -> Unit = {
-            Row(Modifier.padding(14.dp, 6.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { RoundButton(Icons.Rounded.KeyboardArrowDown, "Close", fill = Color.Transparent, size = 52.dp) { sheet.close() }; RoundButton(Icons.Rounded.MoreHoriz, "More for this audiobook", fill = Color.Transparent, size = 52.dp) { asked = "more" } }
-        }
-        val words: @Composable () -> Unit = {
-            Column(Modifier.padding(horizontal = 28.dp)) {
-                Text(chapter?.let { chapterName(it.title) } ?: book.info.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 27.sp), color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(now.problem ?: listOfNotNull(book.info.title, book.info.author).joinToString(" · "), style = MaterialTheme.typography.bodyLarge, color = if (now.problem != null) MaterialTheme.colorScheme.error else quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(16.dp))
-                WaveBar((shownAt - from) / length.toFloat(), clock(shownAt - from), now.playing && sheet.shown, { held = it }) { held?.let { listening.seekTo(from + (it * length).toLong()) }; held = null }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    val small = MaterialTheme.typography.bodyMedium
-                    Text(clock(shownAt - from), style = small, color = quiet); Text("${spoken(((audio.lengthMs - shownAt) / now.speed).toLong())} left in book", style = small, color = accent); Text("−" + clock(to - shownAt), style = small, color = quiet)
+    val next = rememberNext(book)?.takeIf { !now.playing && at >= audio.lengthMs - 20_000 }
+    val does = PlayerDoes(
+        { sheet.close() }, { if (now.book == book.id) listening.toggle() else listening.play(book) }, { listening.skip(it) },
+        { listening.seekTo(if (at - from > 5_000 || c == 0) from else audio.chapters[c - 1].startMs) }, { audio.chapters.getOrNull(c + 1)?.let { listening.seekTo(it.startMs) } },
+        { held = it }, { held?.let { listening.seekTo(from + (it * length).toLong()) }; held = null }, { asked = it },
+        book.text?.let { text -> { val to = SamePlace.inText(at, text, audio); listening.pause(); sheet.close(); go.read(book.id, to) } },
+    )
+    if (LocalLiquidGlass.current) GlassPlayer(book, now, Spot(at, shownAt, chapter, from, to, audio.lengthMs - shownAt), sleep != null, sheet.shown, does, Modifier.dragsSheet(sheet, height), next?.let { n -> { NextUp(n, true, Modifier.frosted(null, RoundedCornerShape(26.dp))) { sheet.close() } } })
+    else {
+        Backdrop(book.cover, Modifier.dragsSheet(sheet, height), until = 0.75f)
+        BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), contentAlignment = Alignment.TopCenter) {
+            val head: @Composable () -> Unit = {
+                Row(Modifier.padding(14.dp, 6.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { RoundButton(Icons.Rounded.KeyboardArrowDown, "Close", fill = Color.Transparent, size = 52.dp) { sheet.close() }; RoundButton(Icons.Rounded.MoreHoriz, "More for this audiobook", fill = Color.Transparent, size = 52.dp) { asked = "more" } }
+            }
+            val words: @Composable () -> Unit = {
+                Column(Modifier.padding(horizontal = 28.dp)) {
+                    Text(chapter?.let { chapterName(it.title) } ?: book.info.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 27.sp), color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(now.problem ?: listOfNotNull(book.info.title, book.info.author).joinToString(" · "), style = MaterialTheme.typography.bodyLarge, color = if (now.problem != null) MaterialTheme.colorScheme.error else quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(16.dp))
+                    WaveBar((shownAt - from) / length.toFloat(), clock(shownAt - from), now.playing && sheet.shown, { held = it }, does.letGo)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        val small = MaterialTheme.typography.bodyMedium
+                        Text(clock(shownAt - from), style = small, color = quiet); Text("${spoken(((audio.lengthMs - shownAt) / now.speed).toLong())} left in book", style = small, color = accent); Text("−" + clock(to - shownAt), style = small, color = quiet)
+                    }
                 }
             }
-        }
-        val controls: @Composable () -> Unit = {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                val clear = Color.Transparent
-                RoundButton(Icons.Rounded.SkipPrevious, "Previous chapter", size = 62.dp, fill = clear) { listening.seekTo(if (at - from > 5_000 || c == 0) from else audio.chapters[c - 1].startMs) }
-                RoundButton(Icons.Rounded.Replay30, "Back 30 seconds", size = 66.dp, fill = clear) { listening.skip(-30_000) }
-                Box(Modifier.size(86.dp).clip(CircleShape).background(ink).clickable(onClickLabel = if (now.playing) "Pause" else "Play") { if (now.book == book.id) listening.toggle() else listening.play(book) }, contentAlignment = Alignment.Center) { if (now.loading) CircularProgressIndicator(Modifier.size(34.dp), color = paper) else Icon(if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (now.playing) "Pause" else "Play", Modifier.size(44.dp), tint = paper) }
-                RoundButton(Icons.Rounded.Forward30, "Forward 30 seconds", size = 66.dp, fill = clear) { listening.skip(30_000) }
-                RoundButton(Icons.Rounded.SkipNext, "Next chapter", size = 62.dp, fill = clear) { audio.chapters.getOrNull(c + 1)?.let { listening.seekTo(it.startMs) } }
+            val controls: @Composable () -> Unit = {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    val clear = Color.Transparent
+                    RoundButton(Icons.Rounded.SkipPrevious, "Previous chapter", size = 62.dp, fill = clear, onClick = does.before)
+                    RoundButton(Icons.Rounded.Replay30, "Back 30 seconds", size = 66.dp, fill = clear) { listening.skip(-30_000) }
+                    Box(Modifier.size(86.dp).clip(CircleShape).background(ink).clickable(onClickLabel = if (now.playing) "Pause" else "Play") { does.toggle() }, contentAlignment = Alignment.Center) { if (now.loading) CircularProgressIndicator(Modifier.size(34.dp), color = paper) else Icon(if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (now.playing) "Pause" else "Play", Modifier.size(44.dp), tint = paper) }
+                    RoundButton(Icons.Rounded.Forward30, "Forward 30 seconds", size = 66.dp, fill = clear) { listening.skip(30_000) }
+                    RoundButton(Icons.Rounded.SkipNext, "Next chapter", size = 62.dp, fill = clear, onClick = does.after)
+                }
             }
-        }
-        val next = rememberNext(book)?.takeIf { !now.playing && at >= audio.lengthMs - 20_000 }
-        val more: @Composable () -> Unit = {
-            if (next != null) NextUp(next, true, Modifier.padding(horizontal = 22.dp).frosted(null, RoundedCornerShape(26.dp))) { sheet.close() } else Row(Modifier.padding(horizontal = 22.dp).fillMaxWidth().frosted(null, CircleShape).padding(8.dp, 7.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Speed") { asked = "speed" }.padding(16.dp, 13.dp)) { Text(speedText(now.speed), style = MaterialTheme.typography.titleMedium, color = ink) }
-                RoundButton(Icons.Rounded.Bedtime, if (sleep == null) "Sleep timer" else "Sleep timer is on", fill = if (sleep != null) ink else Color.Transparent, tint = if (sleep != null) paper else ink) { asked = "sleep" }
-                RoundButton(ListIcon, "Chapters", fill = Color.Transparent) { asked = "chapters" }
-                val text = book.text
-                if (text != null) Row(Modifier.clip(CircleShape).clickable { val to = SamePlace.inText(at, text, audio); listening.pause(); sheet.close(); go.read(book.id, to) }.padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(ReadIcon, null, Modifier.size(22.dp), tint = ink); Spacer(Modifier.width(9.dp)); Text("Read here", style = MaterialTheme.typography.titleMedium, color = ink) }
+            val more: @Composable () -> Unit = {
+                if (next != null) NextUp(next, true, Modifier.padding(horizontal = 22.dp).frosted(null, RoundedCornerShape(26.dp))) { sheet.close() } else Row(Modifier.padding(horizontal = 22.dp).fillMaxWidth().frosted(null, CircleShape).padding(8.dp, 7.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Speed") { asked = "speed" }.padding(16.dp, 13.dp)) { Text(speedText(now.speed), style = MaterialTheme.typography.titleMedium, color = ink) }
+                    RoundButton(Icons.Rounded.Bedtime, if (sleep == null) "Sleep timer" else "Sleep timer is on", fill = if (sleep != null) ink else Color.Transparent, tint = if (sleep != null) paper else ink) { asked = "sleep" }
+                    RoundButton(ListIcon, "Chapters", fill = Color.Transparent) { asked = "chapters" }
+                    if (does.read != null) Row(Modifier.clip(CircleShape).clickable(onClick = does.read).padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(ReadIcon, null, Modifier.size(22.dp), tint = ink); Spacer(Modifier.width(9.dp)); Text("Read here", style = MaterialTheme.typography.titleMedium, color = ink) }
+                }
             }
-        }
-        if (maxHeight < 520.dp && maxWidth > maxHeight) Column(Modifier.widthIn(max = 1000.dp).fillMaxSize().padding(bottom = 10.dp)) {
-            head()
-            Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                BookCover(book.info, book.cover, Modifier.fillMaxHeight(0.92f).aspectRatio(BOOK_RATIO), lift = 20.dp)
-                Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.SpaceEvenly) { words(); controls(); more() }
+            if (maxHeight < 520.dp && maxWidth > maxHeight) Column(Modifier.widthIn(max = 1000.dp).fillMaxSize().padding(bottom = 10.dp)) {
+                head()
+                Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    BookCover(book.info, book.cover, Modifier.fillMaxHeight(0.92f).aspectRatio(BOOK_RATIO), lift = 20.dp)
+                    Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.SpaceEvenly) { words(); controls(); more() }
+                }
+            } else Column(Modifier.widthIn(max = 560.dp).fillMaxSize().padding(bottom = 14.dp)) {
+                val cover = minOf(this@BoxWithConstraints.maxWidth * 0.66f, (this@BoxWithConstraints.maxHeight - 430.dp).coerceAtLeast(90.dp) * BOOK_RATIO)
+                head(); Spacer(Modifier.weight(0.4f))
+                BookCover(book.info, book.cover, Modifier.align(Alignment.CenterHorizontally).width(cover), lift = 26.dp)
+                Spacer(Modifier.weight(1f)); words(); Spacer(Modifier.weight(0.7f)); controls(); Spacer(Modifier.weight(0.8f)); more()
             }
-        } else Column(Modifier.widthIn(max = 560.dp).fillMaxSize().padding(bottom = 14.dp)) {
-            val cover = minOf(this@BoxWithConstraints.maxWidth * 0.66f, (this@BoxWithConstraints.maxHeight - 430.dp).coerceAtLeast(90.dp) * BOOK_RATIO)
-            head(); Spacer(Modifier.weight(0.4f))
-            BookCover(book.info, book.cover, Modifier.align(Alignment.CenterHorizontally).width(cover), lift = 26.dp)
-            Spacer(Modifier.weight(1f)); words(); Spacer(Modifier.weight(0.7f)); controls(); Spacer(Modifier.weight(0.8f)); more()
         }
     }
     when (asked) {

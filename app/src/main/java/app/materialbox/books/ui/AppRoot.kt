@@ -2,6 +2,19 @@
 
 package app.materialbox.books.ui
 
+import app.materialbox.common.GlassPage
+import app.materialbox.common.LiquidDock
+import app.materialbox.common.LiquidDockMargin
+import app.materialbox.common.LocalLiquidApp
+import app.materialbox.common.LocalLiquidGlass
+import app.materialbox.common.NavBarItem
+import app.materialbox.common.liquidDockHeight
+import app.materialbox.common.liquidSource
+import app.materialbox.common.rememberLiquidSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.runtime.mutableIntStateOf
 import app.materialbox.books.details.workId
 import app.materialbox.books.details.Work
 import android.Manifest
@@ -152,37 +165,50 @@ fun AppRoot() {
     LaunchedEffect(Unit) { app.listening.connect(); app.opened.collect { uri -> go.say("Adding…") { val b = app.scope.async { app.import(listOf(uri)) }.await(); go.book(b.info); "Added ${b.info.title}" } } }
     val fetching by app.fetching.state.collectAsLive(); LaunchedEffect(fetching.isNotEmpty()) { if (fetching.isNotEmpty()) ask() }
     val at = tabOf(entry); val seeks = at == 1 || at == 3; val top = heard != null || seeks; val typing = seeks && WindowInsets.isImeVisible
-    val room = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + dockHeight(top)
+    // In the Liquid glass style Search isn't among the tabs, and manga has its field once you ask for it.
+    val glass = LocalLiquidGlass.current; val pages = rememberLiquidSource(); val behind = rememberLiquidSource(); var folded by remember { mutableStateOf(false) }; var seeking by rememberSaveable { mutableStateOf(false) }; var last by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(entry) { folded = false; if (at >= 0 && at != 1) last = at; if (at != 3) seeking = false }
+    val scrolls = remember { object : NestedScrollConnection { override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset { if (available.y < -6f) folded = true else if (available.y > 6f) folded = false; return Offset.Zero } } }
+    val room = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (glass) liquidDockHeight(heard != null) else dockHeight(top)
     val slides = rememberPageSlides(::tabOf); val page = Modifier.background(MaterialTheme.colorScheme.background)
-    CompositionLocalProvider(LocalGo provides go, LocalSheetBackdrop provides backdrop, LocalDockRoom provides room) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    CompositionLocalProvider(LocalGo provides go, LocalSheetBackdrop provides backdrop, LocalDockRoom provides room, LocalLiquidApp provides pages.takeIf { glass }) {
+        BoxWithConstraints(Modifier.fillMaxSize().nestedScroll(scrolls).background(MaterialTheme.colorScheme.background)) {
             val height = constraints.maxHeight.toFloat()
             // Always there: added while a sheet opens, the page would for one frame be drawn into itself, which ends the app. It records only for an open sheet.
-            NavHost(nav, HomeRoute, Modifier.fillMaxSize().hazeSource(haze).sheetBackdrop(always = true), enterTransition = slides.enter, exitTransition = slides.exit, popEnterTransition = slides.popEnter, popExitTransition = slides.popExit, predictivePopEnterTransition = slides.swipeEnter, predictivePopExitTransition = slides.swipeExit) {
-                composable<HomeRoute> { SlidingPage(slides, page) { HomeScreen(dockRoom()) } }
-                composable<SearchRoute> { SlidingPage(slides, page) { SearchScreen(query, dockRoom()) } }
-                composable<LibraryRoute> { SlidingPage(slides, page) { LibraryScreen(dockRoom()) } }
-                composable<WorksRoute> { SlidingPage(slides, page) { WorksScreen(seek, dockRoom()) } }
-                composable<WorkRoute> { e -> SlidingPage(slides, page) { val w = remember { AppJson.decodeFromString<Work>(e.toRoute<WorkRoute>().work) }; WorkScreen(w) { nav.popBackStack() } } }
-                composable<SettingsRoute> { SlidingPage(slides, page) { SettingsScreen(dockRoom()) } }
-                composable<BookRoute> { e -> SlidingPage(slides, page) { val b = remember { AppJson.decodeFromString<BookInfo>(e.toRoute<BookRoute>().book) }; BookScreen(b) { nav.popBackStack() } } }
+            NavHost(nav, HomeRoute, Modifier.fillMaxSize().then(if (glass) Modifier.liquidSource(pages) else Modifier.hazeSource(haze).sheetBackdrop(always = true)), enterTransition = slides.enter, exitTransition = slides.exit, popEnterTransition = slides.popEnter, popExitTransition = slides.popExit, predictivePopEnterTransition = slides.swipeEnter, predictivePopExitTransition = slides.swipeExit) {
+                composable<HomeRoute> { SlidingPage(slides, page) { GlassPage { HomeScreen(dockRoom()) } } }
+                composable<SearchRoute> { SlidingPage(slides, page) { GlassPage { SearchScreen(query, dockRoom()) } } }
+                composable<LibraryRoute> { SlidingPage(slides, page) { GlassPage { LibraryScreen(dockRoom()) } } }
+                composable<WorksRoute> { SlidingPage(slides, page) { GlassPage { WorksScreen(seek, dockRoom()) } } }
+                composable<WorkRoute> { e -> SlidingPage(slides, page) { GlassPage { val w = remember { AppJson.decodeFromString<Work>(e.toRoute<WorkRoute>().work) }; WorkScreen(w) { nav.popBackStack() } } } }
+                composable<SettingsRoute> { SlidingPage(slides, page) { GlassPage { SettingsScreen(dockRoom()) } } }
+                composable<BookRoute> { e -> SlidingPage(slides, page) { GlassPage { val b = remember { AppJson.decodeFromString<BookInfo>(e.toRoute<BookRoute>().book) }; BookScreen(b) { nav.popBackStack() } } } }
                 composable<ReadRoute> { e -> val r = e.toRoute<ReadRoute>(); SlidingPage(slides, page) { ReaderScreen(r.id, r.at.takeIf { it >= 0 }, { nav.popBackStack() }) { go.player() } } }
-                composable<AddonsRoute> { SlidingPage(slides, page) { AddonsScreen { nav.popBackStack() } } }
-                composable<ExtensionsRoute> { SlidingPage(slides, page) { ExtensionsScreen { nav.popBackStack() } } }
+                composable<AddonsRoute> { SlidingPage(slides, page) { GlassPage { AddonsScreen { nav.popBackStack() } } } }
+                composable<ExtensionsRoute> { SlidingPage(slides, page) { GlassPage { ExtensionsScreen { nav.popBackStack() } } } }
                 composable<ChapterRoute> { e -> val r = e.toRoute<ChapterRoute>(); SlidingPage(slides, page) { ChapterScreen(r.work, r.key) { nav.popBackStack() } } }
                 composable<SiteRoute> { e -> SlidingPage(slides, page) { val r = e.toRoute<SiteRoute>(); SiteScreen(r.url, r.check) { nav.popBackStack() } } }
-                composable<GenreRoute> { e -> val g = Genre.valueOf(e.toRoute<GenreRoute>().genre); SlidingPage(slides, page) { ShelfScreen(g.title, { app.genres.load(g) }) { nav.popBackStack() } } }
-                composable<ListRoute> { e -> val r = e.toRoute<ListRoute>(); SlidingPage(slides, page) { ShelfScreen(r.title, { app.addons.state.value?.books?.firstOrNull { it.addon.id == r.addon }?.let { a -> app.addons.open(Addons.Shelf(a.addon, r.id, r.title)) }.orEmpty().map { BookInfo(it.title, it.author, about = it.about, cover = it.cover) } }) { nav.popBackStack() } } }
+                composable<GenreRoute> { e -> val g = Genre.valueOf(e.toRoute<GenreRoute>().genre); SlidingPage(slides, page) { GlassPage { ShelfScreen(g.title, { app.genres.load(g) }) { nav.popBackStack() } } } }
+                composable<ListRoute> { e -> val r = e.toRoute<ListRoute>(); SlidingPage(slides, page) { GlassPage { ShelfScreen(r.title, { app.addons.state.value?.books?.firstOrNull { it.addon.id == r.addon }?.let { a -> app.addons.open(Addons.Shelf(a.addon, r.id, r.title)) }.orEmpty().map { BookInfo(it.title, it.author, about = it.about, cover = it.cover) } }) { nav.popBackStack() } } } }
             }
             AnimatedVisibility(hasDock(entry), Modifier.align(Alignment.BottomCenter), enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
                 val focus = LocalFocusManager.current
-                Dock(tabs, at, { i -> if (i == at) { if (i == 1) query = "" else if (i == 3) seek = "" } else tab(i) }, haze, folded = typing, Modifier.imePadding().navigationBarsPadding().padding(DockMargin), top = if (seeks) ({
+                if (glass) {
+                    val shown = listOf(0, 2, 3, 4); val searching = at == 1 || at == 3 && seeking
+                    LiquidDock(
+                        shown.map { i -> tabs[i].let { NavBarItem(if (i == 3) "Manga" else it.label, it.icon, it.selectedIcon) } }, shown.indexOf(last).coerceAtLeast(0),
+                        { i -> focus.clearFocus(); if (seeking) { seeking = false; seek = "" } else if (shown[i] != at) tab(shown[i]) }, pages, folded, searching, { folded = false }, { if (at == 3) seeking = true else tab(1) },
+                        Modifier.imePadding().then(if (WindowInsets.isImeVisible) Modifier else Modifier.navigationBarsPadding()).padding(start = LiquidDockMargin, end = LiquidDockMargin, bottom = LiquidDockMargin),
+                        field = { DockSearch(if (at == 3) seek else query, { if (at == 3) seek = it else query = it }, { focus.clearFocus() }, null, if (at == 3) "Manga and light novels" else "Titles and authors", alone = true) },
+                        player = heard?.takeIf { !typing }?.let { h -> { small -> MiniPlayer(h, now, Modifier.dragsSheet(sheet, height), small) { sheet.open() } } },
+                    )
+                } else Dock(tabs, at, { i -> if (i == at) { if (i == 1) query = "" else if (i == 3) seek = "" } else tab(i) }, haze, folded = typing, Modifier.imePadding().navigationBarsPadding().padding(DockMargin), top = if (seeks) ({
                     DockSearch(if (at == 1) query else seek, { if (at == 1) query = it else seek = it }, { focus.clearFocus() }, heard?.let { h -> { BookCover(h.info, h.cover, Modifier.padding(end = 6.dp).height(42.dp).clickable(onClickLabel = "Open the player") { sheet.open() }, RoundedCornerShape(7.dp), spine = false) } }, if (at == 1) "Titles and authors" else "Manga and light novels")
                 }) else heard?.let { h -> { MiniPlayer(h, now, Modifier.dragsSheet(sheet, height)) { sheet.open() } } })
             }
             AnimatedVisibility(said != null, Modifier.align(Alignment.BottomCenter).padding(bottom = room + 26.dp), enter = fadeIn(), exit = fadeOut()) { var last by remember { mutableStateOf("") }; said?.let { last = it }; Box(Modifier.padding(horizontal = 24.dp).frosted(null, CircleShape).padding(22.dp, 13.dp)) { Text(last, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 2) } }
             if (sheet.shown && heard != null) {
-                Box(Modifier.fillMaxSize().graphicsLayer { translationY = (1f - sheet.open.value) * size.height; shape = RoundedCornerShape((36 * (1f - sheet.open.value)).dp); clip = true }.sheetBackdrop(1f, always = true)) { ListeningPage(heard, sheet, height) }
+                Box(Modifier.fillMaxSize().graphicsLayer { translationY = (1f - sheet.open.value) * size.height; shape = RoundedCornerShape((36 * (1f - sheet.open.value)).dp); clip = true }.then(if (glass) Modifier.liquidSource(behind) else Modifier.sheetBackdrop(1f, always = true))) { CompositionLocalProvider(LocalLiquidApp provides behind.takeIf { glass }) { ListeningPage(heard, sheet, height) } }
                 BackHandler { sheet.close() }
             }
         }
@@ -191,16 +217,16 @@ fun AppRoot() {
 
 /** What you're listening to, in the bottom bar. Pulled up it becomes the whole page. */
 @Composable
-private fun MiniPlayer(b: Book, now: Heard, modifier: Modifier, onOpen: () -> Unit) {
+private fun MiniPlayer(b: Book, now: Heard, modifier: Modifier, /** Between two round buttons. */ small: Boolean = false, onOpen: () -> Unit) {
     val listening = LocalAppContainer.current.listening; val live = now.book == b.id; val audio = b.audio ?: return
-    val at = if (live) rememberPlace(now) else b.heardToMs; val c = audio.chapters.getOrNull(audio.chapterAt(at)); val line = ink.copy(alpha = 0.1f)
-    Row(modifier.fillMaxSize().clickable(onClickLabel = "Open the player", onClick = onOpen).drawBehind { drawLine(line, Offset(20.dp.toPx(), size.height), Offset(size.width - 20.dp.toPx(), size.height), 1.dp.toPx()) }.padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        BookCover(b.info, b.cover, Modifier.height(48.dp), RoundedCornerShape(6.dp), spine = false)
+    val at = if (live) rememberPlace(now) else b.heardToMs; val c = audio.chapters.getOrNull(audio.chapterAt(at)); val line = if (LocalLiquidGlass.current) Color.Transparent else ink.copy(alpha = 0.1f)
+    Row(modifier.fillMaxSize().clickable(onClickLabel = "Open the player", onClick = onOpen).drawBehind { drawLine(line, Offset(20.dp.toPx(), size.height), Offset(size.width - 20.dp.toPx(), size.height), 1.dp.toPx()) }.padding(start = if (small) 14.dp else 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        BookCover(b.info, b.cover, Modifier.height(if (small) 40.dp else 48.dp), RoundedCornerShape(6.dp), spine = false)
         Column(Modifier.weight(1f).padding(horizontal = 13.dp)) {
             Text(b.info.title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(now.problem?.takeIf { live } ?: listOfNotNull(c?.title?.let(::chapterName), "${spoken((c?.endMs ?: audio.lengthMs) - at)} left").joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (live) RoundButton(Icons.Rounded.Replay30, "Back 30 seconds", size = 48.dp, fill = Color.Transparent) { listening.skip(-30_000) }
+        if (live && !small) RoundButton(Icons.Rounded.Replay30, "Back 30 seconds", size = 48.dp, fill = Color.Transparent) { listening.skip(-30_000) }
         RoundButton(if (live && now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (live && now.playing) "Pause" else "Play", size = 52.dp, fill = Color.Transparent) { if (live) listening.toggle() else listening.play(b) }
     }
 }

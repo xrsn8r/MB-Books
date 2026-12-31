@@ -1,5 +1,6 @@
 package app.materialbox.books
 
+import app.materialbox.common.PhoneVolume
 import app.materialbox.books.manga.Trial
 import kotlinx.coroutines.runBlocking
 import app.materialbox.books.manga.SiteCover
@@ -106,6 +107,7 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     val aniList = aniList?.invoke(this) ?: AniList(dir, this.works, reads, library, scope, PhoneLocker("anilist"))
     private val router = OpenRouter(http, aiBase)
     val picks = Picks(dir, router, find, library, prefs, scope)
+    internal val volume by lazy { PhoneVolume(app).takeIf { !it.fixed } }
     val torBox = TorBox(http, torBoxBase) { prefs.value.value?.torBox }
     val fetching = Fetching(library, addons, torBox, http, AudioProbe(::look), scope, mayLoad = { prefs.value.value?.wifiOnly != true || !metered() }, onStart = { FetchingService.start(app) }, sorter = Sorter(router) { prefs.value.value }, number = reads::number)
     internal val addonParts = SyncedAddons(addons)

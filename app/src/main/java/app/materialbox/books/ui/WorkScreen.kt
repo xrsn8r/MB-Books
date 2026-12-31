@@ -1,5 +1,6 @@
 package app.materialbox.books.ui
 
+import app.materialbox.common.largeTitle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -83,7 +84,7 @@ fun WorkScreen(given: Work, onBack: () -> Unit) {
             Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.Bottom) {
                 BookCover(w.face, w.cover, Modifier.width(148.dp), RoundedCornerShape(14.dp), lift = 18.dp, spine = false); Spacer(Modifier.width(20.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(w.title, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp, lineHeight = 31.sp), color = ink, maxLines = 5, overflow = TextOverflow.Ellipsis)
+                    Text(w.title, Modifier.largeTitle(w.title), style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp, lineHeight = 31.sp), color = ink, maxLines = 5, overflow = TextOverflow.Ellipsis)
                     w.author?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = accent, maxLines = 2) }
                     Text(listOfNotNull(w.year?.toString(), w.length()).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = quiet, maxLines = 2)
                     w.rating?.let { Score(it) }
@@ -109,8 +110,7 @@ fun WorkScreen(given: Work, onBack: () -> Unit) {
             if (w.known == 0 || w.running) item(key = "other") { Line("Another volume", if (w.known == 0) "Nobody has counted them yet" else "For one that isn't listed yet", Modifier.padding(horizontal = 6.dp), { naming = true }) { Icon(Plus, null, tint = quiet) } }
         }
     }
-    TopVeil(list.canScrollBackward)
-    Row(Modifier.statusBarsPadding().padding(18.dp, 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { val fill = Color.Black.copy(alpha = if (dark) 0.35f else 0.12f); RoundButton(BackIcon, "Back", fill = fill, onClick = onBack); RoundButton(Icons.Rounded.MoreHoriz, "More", fill = fill) { more = true } }
+    TopButtons(list.canScrollBackward, onBack, dim = true) { more = true }
     there?.let { ChapterSheets(it) }
     if (linking) AniListChoice(w, link) { linking = false }
     chosen?.let { n -> VolumeSheet(w, n, mine.firstOrNull { it.info.volume == n }) { chosen = null } }

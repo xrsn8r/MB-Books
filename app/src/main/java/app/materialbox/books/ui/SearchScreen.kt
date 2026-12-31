@@ -1,5 +1,6 @@
 package app.materialbox.books.ui
 
+import app.materialbox.common.largeTitle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -85,7 +86,7 @@ fun SearchScreen(query: String, room: Dp) {
     val covers = remember(kept) { val used = HashSet<String>(); Genre.entries.associateWith { g -> kept?.by?.get(g)?.books?.firstOrNull { used.add(it.key) } } }
     val top = kept?.by?.get(today)?.books.orEmpty().take(10); val results = found?.getOrNull(); val typing = query.trim().length >= 2
     Backdrop((if (typing) results?.firstOrNull() else top.firstOrNull())?.cover, strength = 0.7f, until = 0.42f)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 18.dp, bottom = room + 10.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + pageTop(), bottom = room + 10.dp)) {
         item { PageTitle("Search", Modifier.heightIn(min = 48.dp)); Spacer(Modifier.height(14.dp)) }
         if (typing) {
             if (found?.isFailure == true) item { Nothing("Can't search right now", found?.exceptionOrNull()?.message.orEmpty(), Modifier.padding(top = 50.dp)) }
@@ -152,11 +153,10 @@ fun ShelfScreen(title: String, load: suspend () -> List<BookInfo>, onBack: () ->
     val grid = rememberLazyGridState(); val list = books?.getOrNull().orEmpty().distinctBy { it.key }
     Backdrop(list.firstOrNull()?.cover, strength = 0.7f, until = 0.4f)
     LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize(), grid, contentPadding = PaddingValues(24.dp, WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 66.dp, 24.dp, dockRoom()), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        item(span = { GridItemSpan(maxLineSpan) }) { Text(title, Modifier.padding(bottom = 14.dp), style = MaterialTheme.typography.headlineLarge, color = ink) }
+        item(span = { GridItemSpan(maxLineSpan) }) { Text(title, Modifier.padding(bottom = 14.dp).largeTitle(title), style = MaterialTheme.typography.headlineLarge, color = ink) }
         if (books == null) item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.padding(60.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = ink) } }
         else if (list.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Nothing("Nothing to show", books?.exceptionOrNull()?.message ?: "This list can't be loaded right now.", Modifier.padding(top = 40.dp)) { PillButton("Try again", null) { again++ } } }
         items(list, key = { it.key }) { b -> SmallBook(b, b.cover ?: b.square) { go.book(b) } }
     }
-    TopVeil(grid.canScrollBackward)
-    RoundButton(BackIcon, "Back", Modifier.statusBarsPadding().padding(18.dp, 8.dp), onClick = onBack)
+    TopButtons(grid.canScrollBackward, onBack)
 }
