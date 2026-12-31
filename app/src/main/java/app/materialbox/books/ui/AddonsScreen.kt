@@ -132,10 +132,10 @@ fun AddonsScreen(onBack: () -> Unit) {
 private fun kinds(a: Listed, signedIn: Boolean = false) = listOfNotNull(if (a.books && a.audio) "Books and audiobooks" else if (a.audio) "Audiobooks" else "Books", if (a.needsDebrid) (if (signedIn) "through TorBox" else "needs TorBox") else null).joinToString(" · ")
 
 @Composable
-private fun RepositorySheet(repo: Repository, list: List<Listed>, have: List<Installed>, onClose: () -> Unit) = GlassSheet(onClose, full = true) {
+private fun RepositorySheet(repo: Repository, list: List<Listed>, have: List<Installed>, onClose: () -> Unit) = GlassSheet(onClose, full = true, list = true) {
     val app = LocalAppContainer.current; val scope = rememberCoroutineScope(); val busy = remember { mutableStateListOf<String>() }; val problems = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     SheetTitle(repo.name)
-    LazyColumn {
+    LazyColumn(contentPadding = sheetEnd()) {
         if (list.isEmpty()) item { Nothing("Nothing for this app", "None of the addons in this repository find books or audiobooks.", Modifier.padding(vertical = 40.dp)) }
         items(list, key = { it.id }) { a ->
             val mine = have.firstOrNull { it.addon.id == a.id }

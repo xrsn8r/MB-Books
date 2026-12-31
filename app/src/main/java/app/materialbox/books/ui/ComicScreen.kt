@@ -203,15 +203,14 @@ private fun Turned(shown: Shown, spreads: List<IntRange>, start: Int, fromRight:
     val pager = rememberPagerState(first) { spreads.size + 1 }; val end by rememberUpdatedState(onEnd); val see by rememberUpdatedState(saw)
     LaunchedEffect(pager) { var before = first; snapshotFlow { pager.settledPage }.collectLatest { i -> if (i == spreads.size) { end(); pager.animateScrollToPage(spreads.lastIndex) } else if (i != before) see(spreads[i].first, spreads[i].last); before = i } }
     LaunchedEffect(pager.settledPage) { for (i in listOf(1, 2, -1)) spreads.getOrNull(pager.settledPage + i)?.forEach { p -> attempt { shown.load(p, width, height) } } }
-    val grip = remember { Grip() }
-    val fling = if (flips) PagerDefaults.flingBehavior(pager, snapAnimationSpec = FlipOn) else PagerDefaults.flingBehavior(pager)
-    HorizontalPager(pager, Modifier.fillMaxSize().grips(grip), beyondViewportPageCount = if (flips) 1 else 0, flingBehavior = fling, reverseLayout = fromRight, key = { it }) { i ->
+    val page = @Composable { i: Int ->
         val s = spreads.getOrNull(i)
-        val page = @Composable { if (s == null) Box(Modifier.fillMaxSize()) else Zoomed(pager.settledPage == i, { x -> val ahead = if (x < 0.3f) -1 else if (x > 0.7f) 1 else 0; if (ahead == 0) onMiddle() else scope.launch { pager.animateScrollToPage((pager.targetPage + if (fromRight) -ahead else ahead).coerceIn(0, spreads.size)) } }) {
+        if (s == null) Box(Modifier.fillMaxSize()) else Zoomed(pager.settledPage == i, { x -> val ahead = if (x < 0.3f) -1 else if (x > 0.7f) 1 else 0; if (ahead == 0) onMiddle() else scope.launch { pager.animateScrollToPage((pager.targetPage + if (fromRight) -ahead else ahead).coerceIn(0, spreads.size)) } }) {
             Row(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterVertically) { (if (fromRight) s.reversed() else s.toList()).forEach { p -> Picture(shown, p, width, height, if (s.first == s.last) Modifier.fillMaxSize() else Modifier.weight(1f).fillMaxHeight(), if (s.first == s.last) 0f else if ((p == s.first) == fromRight) -1f else 1f) } }
-        } }
-        if (flips && canFlip) FlippingPage(pager, i, Color.Black, grip, fromRight) { page() } else page()
+        }
     }
+    if (flips && canFlip) FlippingPager(pager, Color.Black, fromRight, page)
+    else HorizontalPager(pager, Modifier.fillMaxSize(), reverseLayout = fromRight, key = { it }) { page(it) }
 }
 
 /** Two pages meet in the middle: [side] is -1 for one that starts at the left of its room, and 1 for one that ends at the right. */

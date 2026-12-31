@@ -301,14 +301,10 @@ private fun Paged(text: BookText, typesetter: Typesetter, setting: Setting, star
             var b = found.first - 1; do { lay(b); b-- } while (b in text.chapters.indices && laid[b + 1].isNullOrEmpty())
         }
     }
-    val grip = remember { Grip() }; val flips = paper != null && canFlip
-    val fling = if (flips) PagerDefaults.flingBehavior(pager, snapAnimationSpec = FlipOn) else PagerDefaults.flingBehavior(pager)
+    val flips = paper != null && canFlip
     fun turn(by: Int) { val to = pager.targetPage + by; if (by > 0 || find(to) != null) scope.launch { if (flips) pager.animateScrollToPage(to, animationSpec = FlipByItself) else pager.animateScrollToPage(to) } }
-    HorizontalPager(pager, Modifier.fillMaxSize().grips(grip), beyondViewportPageCount = 1, flingBehavior = fling, key = { it }) { i ->
-        val leaf = find(i)?.second
-        if (paper != null && canFlip) FlippingPage(pager, i, paper, grip) { if (leaf != null) page(leaf, ::turn) }
-        else Box(Modifier.fillMaxSize()) { if (leaf != null) page(leaf, ::turn) }
-    }
+    if (paper != null && canFlip) FlippingPager(pager, paper) { i -> val leaf = find(i)?.second; if (leaf != null) page(leaf, ::turn) }
+    else HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { i -> Box(Modifier.fillMaxSize()) { val leaf = find(i)?.second; if (leaf != null) page(leaf, ::turn) } }
 }
 
 private const val MIDDLE = 100_000
@@ -355,15 +351,15 @@ private fun ReaderBar(book: Book, text: BookText, place: Int, chapter: app.mater
 
 /** Chapters, bookmarks and what you marked. */
 @Composable
-private fun ContentsSheet(book: Book, text: BookText, place: Int, onClose: () -> Unit, onOpen: (Int) -> Unit) = GlassSheet(onClose) { close ->
+private fun ContentsSheet(book: Book, text: BookText, place: Int, onClose: () -> Unit, onOpen: (Int) -> Unit) = GlassSheet(onClose, list = true) { close ->
     var tab by remember { mutableIntStateOf(0) }; val now = text.chapterAt(place)
     fun go(to: Int) { onOpen(to); close() }
     Pills(listOf(0 to "Chapters", 1 to "Bookmarks", 2 to "Highlights"), tab) { tab = it }
     Spacer(Modifier.height(8.dp))
     when (tab) {
-        0 -> LazyColumn(state = rememberLazyListState((now - 2).coerceAtLeast(0))) { itemsIndexed(text.chapters) { i, c -> Choice(chapterName(c.title), "Page ${pageOf(c.from)}", i == now) { go(c.from) } } }
-        1 -> if (book.bookmarks.isEmpty()) Nothing("No bookmarks", "Tap the bookmark while you read to keep a page.", Modifier.padding(vertical = 40.dp)) else LazyColumn { itemsIndexed(book.bookmarks) { _, (b) -> Choice(text.words(b, b + 60).lineSequence().first() + "…", "Page ${pageOf(b)}", false) { go(b) } } }
-        else -> if (book.highlights.isEmpty()) Nothing("No highlights", "Hold a word and drag to mark a passage.", Modifier.padding(vertical = 40.dp)) else LazyColumn { itemsIndexed(book.highlights) { _, h -> Choice("“${h.text}”", "Page ${pageOf(h.from)}", false) { go(h.from) } } }
+        0 -> LazyColumn(state = rememberLazyListState((now - 2).coerceAtLeast(0)), contentPadding = sheetEnd()) { itemsIndexed(text.chapters) { i, c -> Choice(chapterName(c.title), "Page ${pageOf(c.from)}", i == now) { go(c.from) } } }
+        1 -> if (book.bookmarks.isEmpty()) Nothing("No bookmarks", "Tap the bookmark while you read to keep a page.", Modifier.padding(vertical = 40.dp)) else LazyColumn(contentPadding = sheetEnd()) { itemsIndexed(book.bookmarks) { _, (b) -> Choice(text.words(b, b + 60).lineSequence().first() + "…", "Page ${pageOf(b)}", false) { go(b) } } }
+        else -> if (book.highlights.isEmpty()) Nothing("No highlights", "Hold a word and drag to mark a passage.", Modifier.padding(vertical = 40.dp)) else LazyColumn(contentPadding = sheetEnd()) { itemsIndexed(book.highlights) { _, h -> Choice("“${h.text}”", "Page ${pageOf(h.from)}", false) { go(h.from) } } }
     }
 }
 

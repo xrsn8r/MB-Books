@@ -122,7 +122,7 @@ private fun about(e: Extension) = listOfNotNull(language(e.lang) ?: "Several lan
 
 /** What a repository has. The first one you add from somebody asks whether you trust them. */
 @Composable
-private fun ExtensionList(repo: ExtensionRepo, list: List<Extension>, state: Extensions.Kept?, onClose: () -> Unit) = GlassSheet(onClose, full = true) {
+private fun ExtensionList(repo: ExtensionRepo, list: List<Extension>, state: Extensions.Kept?, onClose: () -> Unit) = GlassSheet(onClose, full = true, list = true) {
     val app = LocalAppContainer.current; val scope = rememberCoroutineScope(); val busy = remember { mutableStateListOf<String>() }; val problems = remember { mutableStateMapOf<String, String>() }
     var name by remember { mutableStateOf("") }; var adult by remember { mutableStateOf(false) }; var asks by remember { mutableStateOf<Extension?>(null) }
     val langs = remember(list) { list.map { it.lang }.distinct() }; val mine = LocalConfiguration.current.locales[0].language; var lang by remember { mutableStateOf(listOf(mine, "en").firstOrNull { it in langs }) }
@@ -140,7 +140,7 @@ private fun ExtensionList(repo: ExtensionRepo, list: List<Extension>, state: Ext
     SheetTitle(repo.name); GlassField(name, { name = it }, if (list.size == 1) "Search in one extension" else "Search in ${list.size} extensions", null) {}
     if (langs.size > 1) Pills(listOf(null to "All") + langs.filter { it == mine || it == "en" || it == "all" }.map { it to (language(it) ?: "Several") }, lang, Modifier.padding(top = 14.dp)) { lang = it }
     val shown = remember(list, name, adult, lang) { list.filter { e -> (adult || !e.adult) && (lang == null || e.lang == lang || e.lang == "all" && name.isNotBlank()) && (name.isBlank() || (e.sites + e.name).any { it.contains(name.trim(), true) }) } }
-    LazyColumn(Modifier.padding(top = 8.dp)) {
+    LazyColumn(Modifier.padding(top = 8.dp), contentPadding = sheetEnd()) {
         if (shown.isEmpty()) item { Nothing("Nothing here", "Try another language or name.", Modifier.padding(vertical = 40.dp)) }
         items(shown, key = { it.pkg }) { e ->
             val had = state?.installed?.firstOrNull { it.pkg == e.pkg }

@@ -1,5 +1,8 @@
 package app.materialbox.books
 
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import android.graphics.Bitmap
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.assertIsDisplayed
 import android.app.Application
@@ -66,6 +69,23 @@ class ReadingScreensTest : Pages() {
         run { container.prefs.update { it.copy(reading = it.reading.copy(paper = Paper.COVER)) } }; settle(20); half("flip-cover", 0.75f, to = 0.35f)
         val before = book().readTo; run { container.prefs.update { it.copy(reading = it.reading.copy(flip = false)) } }; settle(20); half("flip-slide", 0.85f); assertTrue(book().readTo > before)
     }
+
+    /** Whatever the finger does, the part of the page that hasn't come up yet stays exactly where it is. */
+    @Test fun thePageLiesStillWhileItTurns() {
+        fill(); run { container.prefs.update { it.copy(reading = it.reading.copy(paper = Paper.LIGHT)) } }; show(); press("Read"); settle(20)
+        val root = compose.onAllNodes(isRoot()).onFirst(); fun still() = root.captureToImage().asAndroidBitmap().let { Bitmap.createBitmap(it, 0, 0, it.width * 2 / 5, it.height / 2) }
+        val before = still(); root.performTouchInput { down(androidx.compose.ui.geometry.Offset(width * 0.95f, height * 0.85f)) }
+        // One frame at a time, as fingers move: never the same distance twice, and back now and then.
+        compose.mainClock.autoAdvance = false
+        for ((i, by) in listOf(-40f, -23f, -31f, 9f, -47f, -12f, -38f, 17f, -29f, -3f, -21f, -52f).withIndex()) {
+            root.performTouchInput { advanceEventTime(16); moveBy(androidx.compose.ui.geometry.Offset(by, 1f)) }
+            compose.mainClock.advanceTimeByFrame(); assertTrue("It moved at step $i", still().like(before))
+        }
+        compose.mainClock.autoAdvance = true; root.performTouchInput { up() }; settle(30)
+    }
+
+    /** The same picture, but for the least that light can change. */
+    private fun Bitmap.like(o: Bitmap): Boolean { for (y in 0 until height step 3) for (x in 0 until width step 2) { val a = getPixel(x, y); val b = o.getPixel(x, y); for (c in listOf(0, 8, 16)) if (kotlin.math.abs((a shr c and 255) - (b shr c and 255)) > 2) return false }; return true }
 
     @Test fun listening() {
         fill(); show(); play(); player()

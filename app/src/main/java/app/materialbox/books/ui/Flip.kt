@@ -1,5 +1,26 @@
 package app.materialbox.books.ui
 
+import kotlin.math.round
+import kotlin.math.floor
+import kotlin.math.ceil
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.animation.core.animateTo
+import androidx.compose.animation.core.AnimationState
+import kotlinx.coroutines.launch
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.pageRight
+import androidx.compose.ui.semantics.pageLeft
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.layout.Layout
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.key
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.FlingBehavior
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
@@ -30,7 +51,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.zIndex
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.pow
@@ -43,30 +63,60 @@ val canFlip get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 /** For a tap: about as long as a hand takes. */
 internal val FlipByItself = tween<Float>(620, easing = FastOutSlowInEasing)
 /** Once the finger lets go. */
-internal val FlipOn = spring<Float>(Spring.DampingRatioNoBouncy, 170f)
+private val FlipOn = spring<Float>(Spring.DampingRatioNoBouncy, 170f)
+
+/** The finger let go of a page: after a [flick] it goes on that way, and otherwise to the side that's nearest. Never more than one page. */
+private class LetGo(private val pager: PagerState, private val flick: Float) : FlingBehavior {
+    override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+        val wide = pager.layoutInfo.pageSize; val at = pager.currentPage + pager.currentPageOffsetFraction; if (wide == 0) return initialVelocity
+        val to = (if (initialVelocity > flick) ceil(at) else if (initialVelocity < -flick) floor(at) else round(at)).coerceIn(0f, pager.pageCount - 1f)
+        val way = (to - at) * wide; if (way == 0f) return 0f
+        var gone = 0f; AnimationState(0f, initialVelocity).animateTo(way, FlipOn) { scrollBy(value - gone); gone = value }
+        return 0f
+    }
+}
+/** This fast a second. */
+private val FLICK = 400.dp
 
 /** Where the finger took hold of the page: 0 is the top and 1 the bottom. That corner comes up first. */
 @Stable
-class Grip { var y by mutableFloatStateOf(0.8f) }
+private class Grip { var y by mutableFloatStateOf(0.8f) }
 
-fun Modifier.grips(grip: Grip) = pointerInput(grip) {
+private fun Modifier.grips(grip: Grip) = pointerInput(grip) {
     awaitEachGesture { val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); grip.y = (down.position.y / size.height).coerceIn(0f, 1f) }
 }
 
 /**
- * Page [i] of a pager, made of [paper], that bends over as it's turned. The page below lies still. The pager goes on doing everything
- * else. [fromRight]: the book is read from right to left.
+ * Pages made of [paper] that bend over as they're turned. The [pager] feels the finger and says how far that is, but its own pages are
+ * empty: it would move them, and these have to lie perfectly still. [fromRight]: the book is read from right to left.
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
-fun FlippingPage(pager: PagerState, i: Int, paper: Color, grip: Grip, fromRight: Boolean = false, content: @Composable BoxScope.() -> Unit) {
+fun FlippingPager(pager: PagerState, paper: Color, fromRight: Boolean = false, page: @Composable (Int) -> Unit) {
+    val grip = remember { Grip() }; val density = LocalDensity.current; val scope = rememberCoroutineScope()
+    fun turn(by: Int): Boolean { val to = pager.targetPage + by; if (to !in 0 until pager.pageCount) return false; scope.launch { pager.animateScrollToPage(to, animationSpec = FlipByItself) }; return true }
+    Box(Modifier.fillMaxSize().grips(grip).scrollable(pager, Orientation.Horizontal, reverseDirection = ScrollableDefaults.reverseDirection(LocalLayoutDirection.current, Orientation.Horizontal, fromRight), flingBehavior = remember(pager, density) { LetGo(pager, with(density) { FLICK.toPx() }) })
+        .semantics { pageRight { turn(if (fromRight) -1 else 1) }; pageLeft { turn(if (fromRight) 1 else -1) } }) {
+        HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = false, reverseLayout = fromRight) { Box(Modifier.fillMaxSize()) }
+        val now = pager.currentPage; val all = (now - 1..now + 1).filter { it in 0 until pager.pageCount }
+        Layout({ all.forEach { i -> key(i) { FlippingPage(pager, i, paper, grip, fromRight) { page(i) } } } }, Modifier.fillMaxSize()) { pages, room ->
+            val laid = pages.map { it.measure(room) }
+            layout(room.maxWidth, room.maxHeight) {
+                val at = pager.currentPage + pager.currentPageOffsetFraction
+                // Only the one that's turned and the one below are there at all, so no other is in the way of the finger. Those nearer the front of the book lie on top.
+                laid.forEachIndexed { k, p -> val turned = at - all[k]; if (turned > -1f && turned < 1f) p.place(0, 0, -k.toFloat()) }
+            }
+        }
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@Composable
+private fun FlippingPage(pager: PagerState, i: Int, paper: Color, grip: Grip, fromRight: Boolean, content: @Composable BoxScope.() -> Unit) {
     val shader = remember { RuntimeShader(CURL) }
-    // Pages nearer the front of the book lie on top.
-    Box(Modifier.zIndex(-(i % 1000).toFloat()).fillMaxSize().graphicsLayer {
+    Box(Modifier.fillMaxSize().graphicsLayer {
         val turned = pager.currentPage + pager.currentPageOffsetFraction - i
-        if (turned <= -1f || turned >= 1f || turned == 0f) return@graphicsLayer
-        translationX = turned * size.width * if (fromRight) -1 else 1
-        if (turned < 0) return@graphicsLayer
+        if (turned <= 0f || turned >= 1f) return@graphicsLayer
         val dark = paper.luminance() < 0.3f; val c = curl(turned, grip.y, size.width, size.height)
         shader.setFloatUniform("size", size.width, size.height); shader.setFloatUniform("dir", c.x, c.y)
         shader.setFloatUniform("fold", c.fold); shader.setFloatUniform("r", c.radius); shader.setFloatUniform("mirror", if (fromRight) 1f else 0f)

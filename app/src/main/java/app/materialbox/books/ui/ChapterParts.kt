@@ -145,11 +145,11 @@ internal fun ChapterSheets(t: ChaptersThere) {
         Line("Mark as unread from here", null, row, { app.scope.launch { app.reads.chapters(id, t.all.dropWhile { it.key != c.key }.map { it.key }, false) }; close() })
         Spacer(Modifier.height(16.dp))
     } }
-    if (t.switching) GlassSheet({ t.switching = false }, full = true) {
+    if (t.switching) GlassSheet({ t.switching = false }, full = true, list = true) {
         var name by remember { mutableStateOf(t.work.title) }; var asked by remember { mutableStateOf(t.work.title) }; var tries by remember { mutableIntStateOf(0) }; var found by remember { mutableStateOf<Search?>(null) }
         LaunchedEffect(asked, tries) { found = null; found = attempt { app.chapters.search(t.work, asked.takeIf { it != t.work.title }) }.getOrElse { Search(emptyList(), mapOf("Extensions" to it)) } }
         SheetTitle("Where do you want to read it?"); GlassField(name, { name = it }, "Its name there", "Search", busy = found == null) { asked = name.trim(); tries++ }; Spacer(Modifier.height(10.dp))
-        LazyColumn {
+        LazyColumn(contentPadding = sheetEnd()) {
             items(found?.found.orEmpty()) { c -> Found(c) { t.link(c) } }
             found?.let { s -> if (s.found.isEmpty() && s.problems.isEmpty()) item { Nothing("Nothing by that name", "Try a shorter one.", Modifier.padding(top = 30.dp)) }; items(s.problems.entries.toList()) { (site, e) -> Text("$site: ${e.message}", Modifier.padding(24.dp, 6.dp), style = MaterialTheme.typography.bodyMedium, color = quiet) } }
             item { Spacer(Modifier.height(24.dp)) }

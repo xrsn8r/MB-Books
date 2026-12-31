@@ -1,5 +1,10 @@
 package app.materialbox.books.ui
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.PaddingValues
 import app.materialbox.common.LocalLiquidGlass
 import app.materialbox.common.windowGlass
 import androidx.compose.material3.BottomSheetDefaults
@@ -54,12 +59,16 @@ import kotlinx.coroutines.launch
 /** A sheet of the same glass as the bottom bar. [content] gets what closes it nicely. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GlassSheet(onClose: () -> Unit, full: Boolean = false, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
+fun GlassSheet(onClose: () -> Unit, full: Boolean = false, /** It ends in a list, which runs on to the bottom edge and has [sheetEnd] below it. */ list: Boolean = false, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = full); val scope = rememberCoroutineScope(); val glass = LocalLiquidGlass.current
-    GlassSheetFrame(onClose, sheetState = state, tint = if (glass) Color.Transparent else barGlass, instead = if (glass) Modifier.windowGlass(BottomSheetDefaults.ExpandedShape, inside = true) else Modifier.background(barGlass), blurs = !glass && android.os.Build.VERSION.SDK_INT >= 36 && !LocalPowerSave.current) {
+    GlassSheetFrame(onClose, sheetState = state, tint = if (glass) Color.Transparent else barGlass, instead = { if (glass) Modifier.windowGlass(it, inside = true) else Modifier.background(barGlass) }, under = list, blurs = !glass && android.os.Build.VERSION.SDK_INT >= 36 && !LocalPowerSave.current) {
         content { scope.launch { state.hide() }.invokeOnCompletion { onClose() } }
     }
 }
+
+/** Room below a list in a sheet. */
+@Composable
+fun sheetEnd(more: Dp = 0.dp, top: Dp = 0.dp) = PaddingValues(top = top, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + more)
 
 @Composable
 fun SheetTitle(text: String) = Text(text, Modifier.padding(horizontal = 24.dp).padding(top = 4.dp, bottom = 14.dp), style = MaterialTheme.typography.headlineSmall, color = ink)
@@ -89,9 +98,9 @@ private fun Stepper(label: String, value: String, less: () -> Unit, more: () -> 
 }
 
 @Composable
-fun ChaptersSheet(titles: List<Pair<String, String?>>, at: Int, onClose: () -> Unit, onOpen: (Int) -> Unit) = GlassSheet(onClose) { close ->
+fun ChaptersSheet(titles: List<Pair<String, String?>>, at: Int, onClose: () -> Unit, onOpen: (Int) -> Unit) = GlassSheet(onClose, list = true) { close ->
     SheetTitle("Chapters")
-    LazyColumn(state = rememberLazyListState((at - 2).coerceAtLeast(0))) {
+    LazyColumn(state = rememberLazyListState((at - 2).coerceAtLeast(0)), contentPadding = sheetEnd()) {
         itemsIndexed(titles) { i, (title, about) -> Choice(chapterName(title), about, i == at) { onOpen(i); close() } }
     }
 }
@@ -119,9 +128,9 @@ fun speedText(s: Float) = "%.2f".format(java.util.Locale.US, s).trimEnd('0').tri
 
 /** Which languages copies of books may be in. */
 @Composable
-fun LanguagesSheet(l: Languages, onClose: () -> Unit, onChange: ((Languages) -> Languages) -> Unit) = GlassSheet(onClose, full = true) {
+fun LanguagesSheet(l: Languages, onClose: () -> Unit, onChange: ((Languages) -> Languages) -> Unit) = GlassSheet(onClose, full = true, list = true) {
     SheetTitle("Languages")
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(sheetEnd(24.dp))) {
         SmallHeading("Only these, for audiobooks", Modifier.padding(bottom = 4.dp))
         Text(if (l.audioOnly.isEmpty()) "Choose one or more. Now they can be in any." else "Audiobooks in other languages stay hidden.", Modifier.padding(horizontal = 28.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
         Tongues(l.audioOnly, "Only audiobooks in") { t -> onChange { it.copy(audioOnly = it.audioOnly.flip(t)) } }

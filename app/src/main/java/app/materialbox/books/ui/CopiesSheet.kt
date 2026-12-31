@@ -65,7 +65,7 @@ import kotlinx.coroutines.launch
 
 /** Everything the addons have of one book, best first. */
 @Composable
-fun CopiesSheet(info: BookInfo, audio: Boolean, onClose: () -> Unit) = GlassSheet(onClose, full = true) { close ->
+fun CopiesSheet(info: BookInfo, audio: Boolean, onClose: () -> Unit) = GlassSheet(onClose, full = true, list = true) { close ->
     val app = LocalAppContainer.current; val scope = rememberCoroutineScope(); val open = LocalGo.current
     val shelf by app.addons.state.collectAsLive(); val prefs by app.prefs.value.collectAsLive(); val languages = prefs?.languages ?: Languages()
     var every by rememberSaveable { mutableStateOf(false) }
@@ -93,7 +93,7 @@ fun CopiesSheet(info: BookInfo, audio: Boolean, onClose: () -> Unit) = GlassShee
     SheetTitle(if (work != null) "Get volume ${numberText(number)}" else "Get this book")
     if (print != Print.MANGA) Pills(listOf(false to "Read", true to "Listen"), listen) { listen = it }
     Spacer(Modifier.height(14.dp))
-    LazyColumn(Modifier.fillMaxWidth().heightIn(min = 380.dp)) {
+    LazyColumn(Modifier.fillMaxWidth().heightIn(min = 380.dp), contentPadding = sheetEnd()) {
         if (shelf != null && on.isEmpty()) item {
             Nothing(if (listen) "No audiobook addons yet" else "No book addons yet", "Addons find copies of books. You can also add files of your own in your library.", Modifier.padding(vertical = 40.dp)) { PillButton("Open addons", Icons.Rounded.Extension, bright = true) { close(); open.addons() } }
         }

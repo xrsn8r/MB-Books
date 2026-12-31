@@ -2,6 +2,23 @@ package app.materialbox.books
 
 import android.app.Application
 import android.os.Looper
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import app.materialbox.common.Cut
+import app.materialbox.common.liquid
+import app.materialbox.common.liquidSource
+import app.materialbox.common.rememberLiquidSource
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -98,6 +115,22 @@ class GlassTest : Pages() {
     @Test fun switchesInSettings() {
         fill(); show(); tap("Settings"); see("Liquid glass"); shot("style-material"); press("Liquid glass"); settle(20); assertEquals(AppStyle.GLASS, container.prefs.value.value!!.style); compose.onNodeWithText("Pure black").assertDoesNotExist(); shot("style-glass")
         tap("Show tabs"); tap("Library"); tap("Settings"); see("Liquid glass"); press("Material"); settle(20); assertEquals(AppStyle.MATERIAL, container.prefs.value.value!!.style); compose.onNodeWithText("Pure black").assertExists()
+    }
+
+    /** The glass of a sheet runs on past the bottom of the screen, where there's no page. It still has to hide what's behind it, up to the very edge. */
+    @Test @Config(qualifiers = "w411dp-h891dp-mdpi") fun theGlassOfASheetHidesThePageUpToItsEdges() {
+        var mirrored by mutableStateOf(false)
+        compose.setContent {
+            val page = rememberLiquidSource()
+            Box(Modifier.fillMaxSize()) {
+                Canvas(Modifier.fillMaxSize().liquidSource(page)) { for (i in 0..(size.width / 16).toInt() step 2) drawRect(Color.White, Offset(i * 16f, 0f), Size(16f, size.height)) }
+                Box(Modifier.fillMaxSize().layout { m, c -> val more = 64.dp.roundToPx(); val p = m.measure(c.copy(minHeight = c.maxHeight + more, maxHeight = c.maxHeight + more)); layout(c.maxWidth, c.maxHeight) { p.place(0, 0) } }.liquid(if (mirrored) page.mirrored else page, Cut.Sheet, RoundedCornerShape(0.dp), shadow = false))
+            }
+        }
+        // How far apart the darkest and the lightest are, of what were black and white bands.
+        fun bands(up: Int): Int { settle(6); val b = compose.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap(); return (b.width / 3..b.width * 2 / 3).map { android.graphics.Color.green(b.getPixel(it, b.height - up)) }.let { it.max() - it.min() } }
+        val middle = bands(400); val before = bands(3); mirrored = true; val now = bands(3)
+        assertTrue("Without the mirror they'd show: $middle in the middle, $before at the edge", before > middle + 8); assertTrue("$middle in the middle, $now at the edge", now <= middle + 3)
     }
 
     /** Every frame on the way, as a phone draws them: no page may end up inside itself. */
