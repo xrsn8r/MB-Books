@@ -74,10 +74,11 @@ fun WorkScreen(given: Work, onBack: () -> Unit) {
     var part by rememberSaveable { mutableStateOf<String?>(null) }; var more by remember { mutableStateOf(false) }; var naming by remember { mutableStateOf(false) }; var linking by remember { mutableStateOf(false) }; val aniList by app.aniList.state.collectAsLive(); val link = aniList?.links?.get(w.id); var chosen by remember { mutableStateOf<Double?>(null) }
     val numbers = remember(w, f, mine) { val named = w.tomes.map { it.number }; (named + (1..Reads.count(w, f, mine)).map { it.toDouble() }.filter { named.isEmpty() || it > named.last() } + mine.mapNotNull { it.info.volume }).distinct().sorted() }
     val accent = rememberLook(w.cover)?.accent(dark) ?: MaterialTheme.colorScheme.primary; val list = rememberLazyListState()
-    val byChapter = Reads.byChapter(f, mine); val extensions by app.extensions.state.collectAsLive()
-    // With extensions, chapters are what you came for, unless you have volumes of it.
-    val shows = part ?: if (byChapter || w.print == Print.MANGA && mine.isEmpty() && extensions?.let { k -> k.installed.any(k::on) } == true) "chapters" else "volumes"
-    val there = if (w.print == Print.MANGA) rememberChapters(w, f, shows == "chapters") else null; val nextUp = f?.chapters?.let { Chapters.current(it, there?.all.orEmpty()) }
+    val byChapter = Reads.byChapter(f, mine); val extensions by app.extensions.state.collectAsLive(); val plugins by app.plugins.state.collectAsLive()
+    val asks = if (w.print == Print.MANGA) extensions?.let { k -> k.installed.any(k::on) } else plugins?.let { k -> k.installed.any(k::on) }
+    // With extensions or plugins, chapters are what you came for, unless you have volumes of it.
+    val shows = part ?: if (byChapter || mine.isEmpty() && asks == true) "chapters" else "volumes"
+    val there = rememberChapters(w, f, shows == "chapters"); val nextUp = f?.chapters?.let { Chapters.current(it, there.all) }
     Backdrop(w.cover)
     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 66.dp, bottom = dockRoom())) {
         item(key = "head") {
@@ -97,9 +98,9 @@ fun WorkScreen(given: Work, onBack: () -> Unit) {
                 if (f == null) PillButton("Keep", Plus) { app.scope.launch { app.reads.add(w) } }
             }
             if (f != null && aniList?.name != null && link?.asks == true) Line("Which one is it on AniList?", "Its name there is different", Modifier.padding(start = 6.dp, end = 6.dp, top = 12.dp), { linking = true })
-            Pills(listOfNotNull("volumes" to "Volumes", if (there != null) "chapters" to "Chapters" else null, "about" to "About"), shows, Modifier.padding(top = 22.dp, bottom = 8.dp)) { part = it }
+            Pills(listOf("volumes" to "Volumes", "chapters" to "Chapters", "about" to "About"), shows, Modifier.padding(top = 22.dp, bottom = 8.dp)) { part = it }
         }
-        if (shows == "chapters" && there != null) chapters(there, accent, go)
+        if (shows == "chapters") chapters(there, accent, go)
         else if (shows == "about") item(key = "about") {
             Column(Modifier.padding(24.dp, 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOfNotNull(w.genres.joinToString(", ").ifEmpty { null }, w.other).forEach { Text(it, style = MaterialTheme.typography.titleSmall, color = quiet) }
@@ -111,7 +112,7 @@ fun WorkScreen(given: Work, onBack: () -> Unit) {
         }
     }
     TopButtons(list.canScrollBackward, onBack, dim = true) { more = true }
-    there?.let { ChapterSheets(it) }
+    ChapterSheets(there)
     if (linking) AniListChoice(w, link) { linking = false }
     chosen?.let { n -> VolumeSheet(w, n, mine.firstOrNull { it.info.volume == n }) { chosen = null } }
     if (naming) GlassSheet({ naming = false }) { close ->
@@ -124,7 +125,7 @@ fun WorkScreen(given: Work, onBack: () -> Unit) {
         SheetTitle(w.title)
         ShelfKind.entries.forEach { k -> Choice(when (k) { ShelfKind.READING -> "Reading"; ShelfKind.WANT -> "Want to read"; ShelfKind.FINISHED -> "Finished" }, null, f?.shelf == k) { app.scope.launch { app.reads.shelve(w, k) }; close() } }
         if (f != null && aniList?.name != null) Line("On AniList", when { link == null -> "Looked up once you've started"; link.asks -> "Which one is it?"; link.entries.isEmpty() -> "Left off"; else -> link.entries.first().title + if (link.entries.size > 1) " and ${link.entries.size - 1} more" else "" }, Modifier.padding(horizontal = 6.dp), { close(); linking = true })
-        if (f?.chapters != null) Line("Look for new chapters", "At ${f.chapters.site}", Modifier.padding(horizontal = 6.dp), { close(); part = "chapters"; there?.again() })
+        if (f?.chapters != null) Line("Look for new chapters", "At ${f.chapters.site}", Modifier.padding(horizontal = 6.dp), { close(); part = "chapters"; there.again() })
         if (f != null) Line("Remove from collection", if (mine.any { it.here }) "Also deletes its files from this phone" else null, Modifier.padding(horizontal = 6.dp), { app.scope.launch { mine.forEach { b -> app.forget(b) }; app.reads.remove(w.id); app.chapters.forget(w.id) }; close() }) { Icon(Icons.Rounded.Delete, null, tint = quiet) }
         Spacer(Modifier.height(16.dp))
     }

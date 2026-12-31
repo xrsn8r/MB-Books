@@ -52,7 +52,7 @@ class ScreensTest : Pages() {
 
     @Test fun seesWhetherTheServerWorks() {
         val server = Trial.Part.SERVER; val address = Trial.Part.ADDRESS; val checks = Trial.Part.CHECKS; fun f(ok: Boolean?, said: String) = Trial.Found(ok, said)
-        fill(); show(); tap("Settings"); see("Extensions through your server"); press("Extensions through your server"); settle(20); shot("through", true)
+        fill(); show(); tap("Settings"); see("Sites through your server"); press("Sites through your server"); settle(20); shot("through", true)
         tried.value = mapOf(server to f(true, "Version 1.22.0 answers in 84 ms and lets extensions through")); press("Check that it works"); settle(20); compose.onNodeWithText("Checking…").assertExists()
         tried.value += mapOf(address to f(true, "203.0.113.5, which is your server. Without it: 2001:db8:85a3:8d3:1319:8a2e:370:7348."), checks to f(true, "FlareSolverr works, with Chrome 152. It can pass many checks, but not all.")); settle(20); compose.onNodeWithText("It works, but it's off").assertExists()
         run { container.prefs.update { it.copy(throughServer = true) } }; settle(20); compose.onNodeWithText("It works").assertExists(); top("trial-works")

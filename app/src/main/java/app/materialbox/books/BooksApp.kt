@@ -4,6 +4,7 @@ import app.materialbox.common.PhoneVolume
 import app.materialbox.books.manga.Trial
 import kotlinx.coroutines.runBlocking
 import app.materialbox.books.manga.SiteCover
+import app.materialbox.books.novels.Plugins
 import app.materialbox.books.manga.Passes
 import app.materialbox.books.manga.Through
 import kotlinx.coroutines.flow.first
@@ -85,7 +86,7 @@ open class BooksApp : Application(), SingletonImageLoader.Factory {
 }
 
 /** Everything that lives as long as the app does. */
-class AppContainer(app: Application, val details: Details? = null, torBoxBase: String = "https://api.torbox.app/v1/api", aiBase: String = "https://openrouter.ai/api/v1", wikidata: String = "https://query.wikidata.org", works: Works? = null, aniList: (AppContainer.() -> AniList)? = null, extensionFiles: ExtensionFiles? = null, trial: Trial? = null) {
+class AppContainer(app: Application, val details: Details? = null, torBoxBase: String = "https://api.torbox.app/v1/api", aiBase: String = "https://openrouter.ai/api/v1", wikidata: String = "https://query.wikidata.org", works: Works? = null, aniList: (AppContainer.() -> AniList)? = null, extensionFiles: ExtensionFiles? = null, /** For tests, whose sites are on this computer. */ pluginsAt: () -> Set<String> = { emptySet() }, trial: Trial? = null) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).apply { Through.system?.let(::proxySelector) }.build()
     val coverHttp by lazy { http.newBuilder().addInterceptor(Covers()).build() }
@@ -102,8 +103,10 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     val through: Through = Through(http, { (prefs.value.value ?: runBlocking { prefs.get() }).throughServer }, { sync.signIn }).also { it.guard() }
     val passes = Passes(dir, http, scope, through, { sync.signIn })
     val trial = trial ?: Trial(http, through, passes, { sync.signIn })
-    val extensions = Extensions(app, dir, through.wrap(http), extensionFiles ?: PhoneExtensions(app), through::ready).also { Extensions.prepare(app, NetworkHelper(app, checks = passes, way = through::wrap)) }
-    val chapters = Chapters(dir, app.cacheDir, extensions, reads)
+    private val network = NetworkHelper(app, checks = passes, way = through::wrap)
+    val extensions = Extensions(app, dir, through.wrap(http), extensionFiles ?: PhoneExtensions(app), through::ready).also { Extensions.prepare(app, network) }
+    val plugins = Plugins(dir, through.wrap(http), { network.client }, { app.assets.open("novels.js").use { it.readBytes().decodeToString() } }, own = pluginsAt, before = through::ready)
+    val chapters = Chapters(dir, app.cacheDir, extensions, plugins, reads)
     val aniList = aniList?.invoke(this) ?: AniList(dir, this.works, reads, library, scope, PhoneLocker("anilist"))
     private val router = OpenRouter(http, aiBase)
     val picks = Picks(dir, router, find, library, prefs, scope)
@@ -123,7 +126,7 @@ class AppContainer(app: Application, val details: Details? = null, torBoxBase: S
     init {
         scope.launch { prefs.get(); prefs.value.collect { p -> if (p != null) { find.key = p.googleKey; find.order = p.sources } } }
         scope.launch {
-            prefs.get(); library.load(); addons.load(); picks.load(); reads.load(); extensions.load(); chapters.load(); passes.load()
+            prefs.get(); library.load(); addons.load(); picks.load(); reads.load(); extensions.load(); plugins.load(); chapters.load(); passes.load()
             withContext(Dispatchers.IO) { BooksSync.takeOver(File(dir, "sync.json"), File(dir, "account.json")) }
             sync.start(merge(library.books, reads.kept, addons.state, addons.changes, picks.kept.map { it?.declined }, prefs.value), prefs.damaged || library.damaged || addons.damaged || picks.damaged || reads.damaged)
             keySync.start(sync.state.map { it.signedIn }); sync.request()

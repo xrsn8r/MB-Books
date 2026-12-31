@@ -21,7 +21,7 @@ jobs:
         include:
           - { walk: books, parts: "pages book audio random crash" }
           - { walk: manga, parts: "manga server random" }
-          - { walk: glass, parts: "glass random" }
+          - { walk: glass, parts: "novels glass random" }
     steps:
       - uses: actions/checkout@v7
         with:
