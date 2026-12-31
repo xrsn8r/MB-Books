@@ -1,5 +1,7 @@
 package app.materialbox.books
 
+import app.materialbox.books.data.AppStyle
+import app.materialbox.books.data.StartPage
 import android.app.Application
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
@@ -54,6 +56,34 @@ class WorksScreensTest : Pages() {
         tap("Manga and light novels"); until("popular") { compose.onAllNodesWithText("Popular now").fetchSemanticsNodes().isNotEmpty() }; compose.onNodeWithText("Volume 2 · 33%").assertExists(); compose.onNodeWithText("Want to read").assertExists(); shot("manga")
         compose.onAllNodesWithText("Lantern Street").onFirst().performTouchInput { click() }; settle(20); compose.onNodeWithText("Read volume 2").assertExists(); compose.onNodeWithText("33% read").assertExists(); compose.onNodeWithText("Volume 4").assertExists(); shot("manga-work")
         press("About"); compose.onNodeWithText("Fantasy, Mystery").assertExists(); press("Volumes"); tap("More about volume 3"); shot("manga-volume", true); press("Mark as read up to here"); settle(30); compose.onNodeWithText("Get volume 4").assertExists()
+    }
+
+    @Test fun seriesAreInTheLibraryToo() {
+        fill(); keep(); val novel = Work("novel|my:tide mage", Print.NOVEL, "The Tide Mage"); run { container.reads.add(novel) }; show(); tap("Library")
+        fun there(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().size
+        assertEquals("One for the whole series, not one for each volume", 1, there("Lantern Street")); assertEquals(1, there("The Tide Mage")); assertTrue(there("Night Ferry") > 0); shot("library-all")
+        pill("Finished"); assertEquals("One volume is, the series isn't", 0, there("Lantern Street")); pill("Reading"); assertEquals(1, there("Lantern Street"))
+        pill("Manga"); assertEquals(1, there("Lantern Street")); assertEquals(0, there("Paper Boats") + there("The Tide Mage")); shot("library-manga")
+        pill("Light novels"); assertEquals(0, there("Lantern Street")); assertEquals(1, there("The Tide Mage")); pill("Books"); assertEquals(0, there("The Tide Mage")); assertTrue(there("Paper Boats") > 0)
+        pill("Offline"); assertEquals("A volume is here", 1, there("Lantern Street")); press("Lantern Street"); settle(20); compose.onNodeWithText("Read volume 2").assertExists(); tap("Back"); assertEquals(1, there("Lantern Street"))
+    }
+
+    @Test fun opensOnThePageYouChose() {
+        fill(); keep(); show(); tap("Settings"); see("Light novels"); shot("settings-start"); press("Library"); until("saved") { container.prefs.value.value!!.start == StartPage.LIBRARY }
+    }
+
+    private fun onTab(name: String) = compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(name) and androidx.compose.ui.test.isSelected()).fetchSemanticsNodes().isNotEmpty()
+    private fun leave() { compose.runOnIdle { back!!.onBackPressed() }; settle(30) }
+    @Test fun startingInTheLibrary() {
+        fill(); keep(); run { container.prefs.update { it.copy(start = StartPage.LIBRARY) } }; show(); assertTrue(onTab("Library")); assertTrue(compose.onAllNodesWithText("Finished").fetchSemanticsNodes().isNotEmpty())
+        // Further in, the tab leads back to its beginning, and other tabs lead back to this one.
+        press("Lantern Street"); settle(20); tap("Library"); settle(20); compose.onNodeWithText("Finished").assertExists()
+        tap("Home"); settle(20); assertTrue(onTab("Home")); tap("Settings"); settle(20); leave(); assertTrue(onTab("Library")); assertFalse("Next it closes", back!!.hasEnabledCallbacks())
+    }
+
+    @Test fun startingWithLightNovels() {
+        fill(); run { container.prefs.update { it.copy(start = StartPage.NOVELS, style = AppStyle.GLASS) } }; show(); until("novels") { there("Your light novels will live here") }; shot("start-novels-glass")
+        press("Home"); settle(20); assertFalse(there("Your light novels will live here")); leave(); assertTrue(there("Your light novels will live here"))
     }
 
     @Test fun lightNovels() {

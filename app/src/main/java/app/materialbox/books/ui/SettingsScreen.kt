@@ -1,5 +1,6 @@
 package app.materialbox.books.ui
 
+import app.materialbox.books.data.StartPage
 import app.materialbox.books.data.AppStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -97,6 +98,9 @@ fun SettingsScreen(room: Dp) {
         group("Reading and listening") {
             Line("Pages", "${p.reading.paper.title} · ${p.reading.font.title} · ${p.reading.turn.title.lowercase()}", onClick = { asked = "pages" }, end = more); CardLine()
             Line("Speed for new audiobooks", speedText(p.speed), onClick = { asked = "speed" }, end = more)
+        }
+        group("Open the app on") {
+            Column(Modifier.padding(vertical = 16.dp)) { Pills(StartPage.entries.map { it to it.title }, p.start, inset = 18.dp) { s -> app.change { it.copy(start = s) } } }
         }
         group("Look") {
             StylePicker(p.style, Modifier.padding(18.dp, 18.dp, 18.dp, 8.dp)) { s -> app.change { it.copy(style = s) } }

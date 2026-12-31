@@ -2,6 +2,7 @@
 
 package app.materialbox.books.ui
 
+import app.materialbox.books.data.StartPage
 import app.materialbox.books.details.Origin
 import app.materialbox.books.details.Print
 import app.materialbox.common.GlassPage
@@ -136,6 +137,7 @@ val LocalGo = staticCompositionLocalOf<Go> { error("Go not provided") }
 
 private val tabs = listOf(DockItem("Home", Icons.Rounded.Home, Icons.Rounded.Home), DockItem("Search", Icons.Rounded.Search, Icons.Rounded.Search), DockItem("Library", ReadIcon, ReadIcon), DockItem("Manga and light novels", MangaIcon, MangaIcon), DockItem("Settings", Icons.Rounded.Tune, Icons.Rounded.Tune))
 private val routes = listOf(HomeRoute, SearchRoute, LibraryRoute, WorksRoute, SettingsRoute)
+private val StartPage.tab get() = when (this) { StartPage.HOME -> 0; StartPage.LIBRARY -> 2; StartPage.MANGA, StartPage.NOVELS -> 3 }
 private fun tabOf(e: NavBackStackEntry?) = routes.indexOfFirst { e?.destination?.hasRoute(it::class) == true }
 private fun hasDock(e: NavBackStackEntry?) = e?.destination?.let { !it.hasRoute<ReadRoute>() && !it.hasRoute<ChapterRoute>() && !it.hasRoute<AddonsRoute>() && !it.hasRoute<ExtensionsRoute>() && !it.hasRoute<PluginsRoute>() && !it.hasRoute<SiteRoute>() } ?: true
 
@@ -151,9 +153,11 @@ fun AppRoot() {
     var query by rememberSaveable { mutableStateOf("") }; var seek by rememberSaveable { mutableStateOf("") }; var said by remember { mutableStateOf<String?>(null) }
     // The last audiobook stays in the bar, also when nothing was played since the app opened.
     val heard = books?.let { all -> all.firstOrNull { it.id == now.book && it.audio != null } ?: all.filter { it.audio != null && it.listenedLast && it.shelf == ShelfKind.READING }.maxByOrNull { it.opened } }
+    // Chosen in Settings, it counts from the next time the app opens.
+    val first = rememberSaveable { (app.prefs.value.value?.start ?: StartPage.HOME).tab }
     fun tab(i: Int) {
-        // Chosen from a page further in, a tab leads back to its beginning. Home is under every other tab, so it only counts when it's alone.
-        val inside = i > 0 || routes.drop(1).none { runCatching { nav.getBackStackEntry(it) }.isSuccess }
+        // Chosen from a page further in, a tab leads back to its beginning. The first one is under every other tab, so it only counts when it's alone.
+        val inside = i != first || (routes - routes[first]).none { runCatching { nav.getBackStackEntry(it) }.isSuccess }
         if (inside && nav.popBackStack(routes[i], inclusive = false)) return
         nav.navigate(routes[i]) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true }
     }
@@ -176,7 +180,7 @@ fun AppRoot() {
     val fetching by app.fetching.state.collectAsLive(); LaunchedEffect(fetching.isNotEmpty()) { if (fetching.isNotEmpty()) ask() }
     val at = tabOf(entry); val seeks = at == 1 || at == 3; val top = heard != null || seeks; val typing = seeks && WindowInsets.isImeVisible
     // In the Liquid glass style Search isn't among the tabs, and manga has its field once you ask for it.
-    val glass = LocalLiquidGlass.current; val pages = rememberLiquidSource(); val behind = rememberLiquidSource(); var folded by remember { mutableStateOf(false) }; var seeking by rememberSaveable { mutableStateOf(false) }; var last by rememberSaveable { mutableIntStateOf(0) }
+    val glass = LocalLiquidGlass.current; val pages = rememberLiquidSource(); val behind = rememberLiquidSource(); var folded by remember { mutableStateOf(false) }; var seeking by rememberSaveable { mutableStateOf(false) }; var last by rememberSaveable { mutableIntStateOf(first) }
     LaunchedEffect(entry) { folded = false; if (at >= 0 && at != 1) last = at; if (at != 3) seeking = false }
     val scrolls = remember { object : NestedScrollConnection { override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset { if (available.y < -6f) folded = true else if (available.y > 6f) folded = false; return Offset.Zero } } }
     val room = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (glass) liquidDockHeight(heard != null) else dockHeight(top)
@@ -185,7 +189,7 @@ fun AppRoot() {
         BoxWithConstraints(Modifier.fillMaxSize().nestedScroll(scrolls).background(MaterialTheme.colorScheme.background)) {
             val height = constraints.maxHeight.toFloat()
             // Always there: added while a sheet opens, the page would for one frame be drawn into itself, which ends the app. It records only for an open sheet.
-            NavHost(nav, HomeRoute, Modifier.fillMaxSize().then(if (glass) Modifier.liquidSource(pages) else Modifier.hazeSource(haze).sheetBackdrop(always = true)), enterTransition = slides.enter, exitTransition = slides.exit, popEnterTransition = slides.popEnter, popExitTransition = slides.popExit, predictivePopEnterTransition = slides.swipeEnter, predictivePopExitTransition = slides.swipeExit) {
+            NavHost(nav, routes[first], Modifier.fillMaxSize().then(if (glass) Modifier.liquidSource(pages) else Modifier.hazeSource(haze).sheetBackdrop(always = true)), enterTransition = slides.enter, exitTransition = slides.exit, popEnterTransition = slides.popEnter, popExitTransition = slides.popExit, predictivePopEnterTransition = slides.swipeEnter, predictivePopExitTransition = slides.swipeExit) {
                 composable<HomeRoute> { SlidingPage(slides, page) { GlassPage { HomeScreen(dockRoom()) } } }
                 composable<SearchRoute> { SlidingPage(slides, page) { GlassPage { SearchScreen(query, dockRoom()) } } }
                 composable<LibraryRoute> { SlidingPage(slides, page) { GlassPage { LibraryScreen(dockRoom()) } } }

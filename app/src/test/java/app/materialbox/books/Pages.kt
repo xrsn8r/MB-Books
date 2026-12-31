@@ -1,5 +1,7 @@
 package app.materialbox.books
 
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import app.materialbox.books.ui.collectAsLive
 import app.materialbox.books.data.AppStyle
 import androidx.compose.runtime.getValue
@@ -144,15 +146,19 @@ abstract class Pages {
                 audio = if (i % 3 == 0 && i < 4) AudioCopy(listOf(AudioPart("0", null, 12_000_000)), "Archive shelf", 210_000_000, List(5) { c -> AudioChapter("${c + 1}", c * 2_400_000L, (c + 1) * 2_400_000L) }) else null, heardToMs = if (i == 0) 5_404_000 else 0, listenedLast = i == 0) }
         }
     }
+    /** What the back button does. */
+    protected var back: androidx.activity.OnBackPressedDispatcher? = null
     protected fun show(mode: ThemeMode = ThemeMode.DARK, black: Boolean = true) {
         container.listening.pretend(Heard(), 0)
-        compose.setContent { CompositionLocalProvider(LocalAppContainer provides container) { val p by container.prefs.value.collectAsLive(); BooksTheme(mode, black, p?.style == AppStyle.GLASS) { AppRoot() } } }; settle()
+        compose.setContent { back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher; CompositionLocalProvider(LocalAppContainer provides container) { val p by container.prefs.value.collectAsLive(); BooksTheme(mode, black, p?.style == AppStyle.GLASS) { AppRoot() } } }; settle()
     }
     /** Off this thread, whose clock stands still. */
     protected suspend fun findSeries() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { container.series.look() }
     protected fun book(id: String = ferry) = container.library.books.value!!.single { it.id == id }
     protected fun tap(label: String) { compose.onAllNodesWithContentDescription(label).onFirst().performClick(); settle() }
     protected fun press(text: String) { compose.onAllNodesWithText(text).onFirst().performClick(); settle() }
+    /** A choice in a row that may be longer than the screen. */
+    protected fun pill(text: String) { compose.onNodeWithText(text).performScrollTo().performClick(); settle() }
     /** Scrolls until a row of a page is clear of the bar at the bottom. */
     protected fun see(text: String) {
         val list = compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction()).onFirst(); list.performScrollToIndex(0); settle()

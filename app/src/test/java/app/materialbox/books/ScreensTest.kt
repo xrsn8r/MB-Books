@@ -165,7 +165,7 @@ class ScreensTest : Pages() {
         // Filled in by hand, and back again.
         tap("More"); press("Series"); settle(20); shot("series-own", true); compose.onAllNodesWithText("Series").onLast().performClick(); settle(20); shot("series-own", true)
         compose.onNodeWithContentDescription("Which book it is, like 2").performTextInput("1"); settle(); press("Save"); until("mine") { book().series!!.mine }; run { container.series.forget(ferry) }; until("again") { book().series?.id == "wd:Q1" }
-        tap("Back"); tap("Library"); press("Series"); settle(20); shot("library-series"); compose.onNodeWithText("2 of 6 finished").assertExists(); compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction()).onLast().performScrollToIndex(5); settle(); compose.onNodeWithContentDescription("Moth and Moon, book 6, not in your library").assertExists()
+        tap("Back"); tap("Library"); pill("Series"); settle(20); shot("library-series"); compose.onNodeWithText("2 of 6 finished").assertExists(); compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction()).onLast().performScrollToIndex(5); settle(); compose.onNodeWithContentDescription("Moth and Moon, book 6, not in your library").assertExists()
     }
 
     @Test fun homeOffersTheNextOne() {
@@ -181,7 +181,7 @@ class ScreensTest : Pages() {
     }
 
     @Test fun libraryAndSearch() {
-        fill(); show(); play(); tap("Library"); shot("library"); press("Finished"); compose.onNodeWithText("The Lamplighter").assertExists(); compose.onAllNodesWithText("Paper Boats").fetchSemanticsNodes().let { assertEquals(0, it.size) }
+        fill(); show(); play(); tap("Library"); shot("library"); pill("Finished"); compose.onNodeWithText("The Lamplighter").assertExists(); compose.onAllNodesWithText("Paper Boats").fetchSemanticsNodes().let { assertEquals(0, it.size) }
         tap("Search"); until("popular") { compose.onAllNodesWithText("Popular in", substring = true).fetchSemanticsNodes().isNotEmpty() }; until("tiles") { container.genres.state.value!!.by.size == 9 }; settle(20); shot("search")
         compose.onNodeWithContentDescription("Titles and authors").performTextInput("night ferry"); compose.mainClock.advanceTimeBy(600); until("found") { compose.onAllNodesWithText("Ivy Lane · 1920").fetchSemanticsNodes().isNotEmpty() }; shot("search-found")
     }

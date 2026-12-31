@@ -1,5 +1,6 @@
 package app.materialbox.books.ui
 
+import app.materialbox.books.data.StartPage
 import app.materialbox.common.LocalPageShown
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -68,7 +69,7 @@ internal val Work.face get() = BookInfo(title, author, cover = cover)
 @Composable
 fun WorksScreen(query: String, room: Dp) {
     val app = LocalAppContainer.current; val go = LocalGo.current; val focus = LocalFocusManager.current
-    var print by rememberSaveable { mutableStateOf(Print.MANGA) }
+    var print by rememberSaveable { mutableStateOf(if (app.prefs.value.value?.start == StartPage.NOVELS) Print.NOVEL else Print.MANGA) }
     val all by app.reads.kept.collectAsLive(); val books by app.library.books.collectAsLive(); val fronts by app.reads.front.collectAsLive()
     LaunchedEffect(print) { app.reads.refresh(print) }
     val mine = all?.works.orEmpty().filter { it.work.print == print }; val by = remember(books) { books.orEmpty().filter { it.info.code != null }.groupBy { it.info.workId } }

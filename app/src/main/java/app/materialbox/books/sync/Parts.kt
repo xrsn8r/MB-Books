@@ -1,5 +1,6 @@
 package app.materialbox.books.sync
 
+import app.materialbox.books.data.StartPage
 import app.materialbox.books.data.AppStyle
 import app.materialbox.books.data.Followed
 import app.materialbox.books.data.Reads
@@ -135,6 +136,7 @@ class SyncedSettings(private val prefs: Store<Prefs>) : Synced {
     }
     private val all: Map<String, One<*>> = mapOf(
         "style" to One(AppStyle.serializer(), { it.style }) { copy(style = it) },
+        "start" to One(StartPage.serializer(), { it.start }) { copy(start = it) },
         "theme" to One(ThemeMode.serializer(), { it.theme }) { copy(theme = it) },
         "pureBlack" to One(Boolean.serializer(), { it.pureBlack }) { copy(pureBlack = it) },
         "sources" to One(ListSerializer(Source.serializer()), { it.sources }) { s -> copy(sources = s.distinct()) },
